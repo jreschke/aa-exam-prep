@@ -65,8 +65,8 @@ jobs:
   # Vercel deploys the frontend itself, through its GitHub integration.
   deploy-backend:
     needs: [backend-tests, frontend-tests]
-    # Production deploys run only from the private deployment repo.
-    if: github.repository == 'jreschke/rough-draft-aa-project' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # Production deploys run only from this repo (forks and copies skip it).
+    if: github.repository == 'jreschke/aa-exam-prep' && github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     defaults:
       run:
