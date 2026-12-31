@@ -1,0 +1,94 @@
+# Local LLM (Ollama) - dev-only replacement for the NVIDIA integrate API, so
+# quiz generation (scripts/generate_batch.py) can run without a cloud LLM
+# dependency. Production stays on Fly.io + NVIDIA; this file is irrelevant
+# to deployment.
+#
+# PREREQUISITE: an NVIDIA GPU + the NVIDIA Container Toolkit installed on
+# the host (not installed by this file) - verify with:
+#   docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
+#
+# USAGE:
+#   docker compose -f docker-compose.llm.yml up -d
+#   docker compose -f docker-compose.llm.yml exec ollama ollama pull llama3.1:8b
+#   docker compose -f docker-compose.llm.yml exec ollama ollama pull hf.co/mradermacher/MedEmbed-large-v0.1-GGUF
+#
+# Then point the backend at it by setting these in your local .env
+# (leave .env.example alone - its defaults must stay the real NVIDIA
+# production values):
+#   NVIDIA_BASE_URL=http://localhost:11435/v1
+#   NVIDIA_API_KEY=ollama
+#   KIMI_MODEL=llama3.1:8b
+#   NVIDIA_EMBEDDING_MODEL=hf.co/mradermacher/MedEmbed-large-v0.1-GGUF
+#
+# This is what actually produced the real shared Supabase DB's content
+# (968 questions, 13,642 chunks): llama3.1:8b for generation, MedEmbed-
+# large-v0.1 for embeddings, both served locally via this Ollama container
+# - not the NVIDIA cloud path. NVIDIA_* config remains supported as a
+# swap-in alternative (same OpenAI-compatible interface), just unused for
+# the actual corpus.
+#
+# MODEL CHOICE: llama3.1:8b was picked over qwen2.5:7b (the initial default)
+# after an empirical bakeoff against this repo's actual MCQ prompt template -
+# qwen2.5:7b only produced valid, schema-passing JSON ~50% of the time
+# (confirmed both in a 27-category/135-question live run and a 10-question
+# controlled test), llama3.1:8b hit 10/10 in the same test and generates
+# ~4x faster. qwen3:8b also hit 10/10 but is a reasoning model that burns
+# time on internal chain-of-thought (~26s/question vs llama3.1:8b's ~6s) for
+# no accuracy benefit here. mistral:7b was the worst (1/10 - frequently
+# dropped required option fields). Re-run the comparison if picking a
+# different model; don't assume general benchmarks predict JSON reliability
+# on this specific prompt.
+#
+# MedEmbed-large-v0.1 (a BAAI/bge-large-en-v1.5 medical fine-tune, pulled as
+# a community GGUF conversion via Ollama's hf.co import) outputs 1024-dim
+# vectors, matching the vector(1024) column in migrations/007_resource_chunk.sql
+# - no migration needed. It replaced an earlier default of mxbai-embed-large
+# (a general-purpose embedding model) after spot checks showed MedEmbed
+# retrieves noticeably sharper, more on-topic chunks for medical queries.
+#
+# CAVEAT: matching dimensions is not the same as matching embedding space.
+# Any category whose chunks were already ingested/embedded with a different
+# model (NVIDIA's nv-embedqa-e5-v5, or the earlier mxbai-embed-large default)
+# will retrieve garbage (silently - no error, just irrelevant chunks) once
+# queries are embedded with MedEmbed instead. Re-run ingestion for a
+# category to re-embed its chunks if you switch its embedding model.
+#
+# To switch back to the NVIDIA API, just restore the original NVIDIA_*
+# values in .env (docker-compose.llm.yml can stay running or be stopped
+# with `docker compose -f docker-compose.llm.yml down`, either way).
+#
+# REJECTED EXPERIMENT: this same Ollama container was also used to try
+# meditron:7b (EPFL's Llama-2 continued-pretrain on medical text) as a
+# medical-domain alternative to llama3.1:8b for question generation (see
+# docker-compose.medllm.yml, which used its own isolated local Postgres for
+# this):
+#   docker compose -f docker-compose.llm.yml exec ollama ollama pull meditron:7b
+#
+# meditron:7b is NOT usable as-is: a 10-category bakeoff scored it 0/10 - it
+# returned empty completions rather than malformed JSON, unsurprising in
+# hindsight since it's a continued-pretrain model, not instruction/chat-
+# tuned, and this app sends a plain single-turn chat completion. Production
+# generation uses KIMI_MODEL=llama3.1:8b, not meditron:7b - only the
+# embedding model (MedEmbed) came out of that experiment and made it into
+# the real corpus.
+#
+# Port 11435 (not Ollama's default 11434) so this never collides with a
+# native Ollama install on the host, same rationale as docker-compose.test.yml's
+# non-default Postgres/Redis ports.
+services:
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11435:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  ollama_data:

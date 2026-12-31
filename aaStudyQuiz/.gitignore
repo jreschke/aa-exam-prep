@@ -1,0 +1,38 @@
+# Secrets
+.env
+.env.local
+.env*.local
+.env.test
+
+# Local PrimeKG SQLite store (large, regenerated via scripts/load_primekg_sqlite.py)
+backend/primekg.db
+backend/*.db
+
+# Downloaded PrimeKG source data (large, not meant to be committed)
+kg.csv
+
+# One-off DB export dumps (scripts/export_questions.py)
+backend/exports/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# Node
+node_modules/
+.next/
+*.tsbuildinfo
+
+# OS
+.DS_Store
+
+# Dev server / run logs
+backend/bulk_ingest.log
+backend/backfill*.log
+backend/uvicorn.log
+frontend/nextdev.log
+
+# Local Claude Code settings
+.claude/settings.local.json

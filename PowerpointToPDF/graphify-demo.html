@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Graphify Demo</title>
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <script src="node_modules/graphify/src/node/index.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 40px; }
+    .Graphify { display: block; margin: 10px 0; }
+    .Lines { border: 1px solid #333; margin: 2px; }
+    .Lines-repeat { background: #4CAF50; }
+    .Lines-no-repeat { background: #f44336; }
+  </style>
+</head>
+<body>
+  <h1>Graphify - Random Graph Generator</h1>
+  <div id="graph-container"></div>
+  <button onclick="generateGraph()">Generate Graph</button>
+
+  <script>
+    function generateGraph() {
+      const container = document.getElementById('graph-container');
+      container.innerHTML = '';
+      
+      // Graphify generates random graph visualizations using jQuery
+      for (let i = 0; i < 5; i++) {
+        const el = document.createElement('span');
+        el.className = 'Graphify Lines Lines-repeat';
+        el.style.display = 'inline-block';
+        el.style.width = '100px';
+        el.style.height = (Math.floor(Math.random() * 90) + 10) + 'px';
+        el.style.background = `hsl(${Math.random() * 360}, 70%, 60%)`;
+        el.style.margin = '2px';
+        el.textContent = `Bar ${i + 1}`;
+        container.appendChild(el);
+      }
+    }
+    generateGraph();
+  </script>
+</body>
+</html>

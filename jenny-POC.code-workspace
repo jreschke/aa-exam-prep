@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../Users/chris/Desktop/AADocs"
+		}
+	],
+	"settings": {
+		"deepseek-copilot.baseUrl": "https://integrate.api.nvidia.com/v1",
+		"powershell.cwd": "jenny-POC"
+	}
+}

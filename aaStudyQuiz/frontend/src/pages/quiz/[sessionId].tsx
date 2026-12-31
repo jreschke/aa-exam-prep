@@ -1,0 +1,223 @@
+import { useRouter } from "next/router";
+import { useState } from "react";
+import Link from "next/link";
+
+import { AppShell } from "@/components/AppShell";
+import { RequireAuth } from "@/components/RequireAuth";
+import { DisputeForm } from "@/components/DisputeForm";
+import { RatingForm } from "@/components/RatingForm";
+import { api, type AnswerResult } from "@/lib/apiClient";
+import { updateQuizSession, useQuizSession } from "@/lib/session";
+import { colors, fonts, radii } from "@/lib/theme";
+
+const cardStyle = {
+  background: colors.card,
+  border: `1px solid ${colors.border}`,
+  borderRadius: radii.lg,
+  padding: 20,
+};
+
+const optionLabelStyle = {
+  alignItems: "center" as const,
+  background: colors.surface,
+  border: `1px solid ${colors.border}`,
+  borderRadius: radii.sm,
+  cursor: "pointer",
+  display: "flex",
+  gap: 10,
+  marginBottom: 8,
+  padding: "12px 14px",
+};
+
+function optionStyle(optionId: string, selectedOption: string | null, result: AnswerResult | null) {
+  if (!result) return optionLabelStyle;
+
+  if (optionId === result.correct_option_id) {
+    return { ...optionLabelStyle, background: "rgba(0,230,118,0.12)", border: `1px solid ${colors.green}` };
+  }
+  if (optionId === selectedOption) {
+    return { ...optionLabelStyle, background: "rgba(255,23,68,0.12)", border: `1px solid ${colors.red}` };
+  }
+  return optionLabelStyle;
+}
+
+const primaryButtonStyle = {
+  background: colors.cyan,
+  border: "none",
+  borderRadius: radii.sm,
+  color: colors.bg,
+  cursor: "pointer",
+  fontFamily: fonts.body,
+  fontWeight: 600,
+  marginTop: 12,
+  padding: "12px 20px",
+};
+
+const secondaryButtonStyle = {
+  background: "transparent",
+  border: `1px solid ${colors.border}`,
+  borderRadius: radii.sm,
+  color: colors.text,
+  cursor: "pointer",
+  fontFamily: fonts.body,
+  marginTop: 12,
+  padding: "10px 16px",
+};
+
+function QuizTaking() {
+  const router = useRouter();
+  const sessionId = router.query.sessionId as string;
+  const session = useQuizSession();
+
+  const [selectedOption, setSelectedOption] = useState<string | null>(null);
+  const [result, setResult] = useState<AnswerResult | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showDispute, setShowDispute] = useState(false);
+
+  // Session state is in-memory only (T059) - a refresh or a session id that
+  // doesn't match what's in memory means there's nothing to resume from.
+  if (!session || session.sessionId !== sessionId) {
+    return (
+      <>
+        <p style={{ color: colors.textMuted }}>No active quiz session (it may have ended when the page was reloaded).</p>
+        <Link href="/categories" style={{ color: colors.cyan }}>
+          Start a new quiz
+        </Link>
+      </>
+    );
+  }
+
+  const question = session.currentQuestion;
+
+  async function submitAnswer() {
+    if (!selectedOption || !question) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const answerResult = await api.submitAnswer(sessionId, question.id, selectedOption);
+      setResult(answerResult);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function goToNext() {
+    if (!result) return;
+    updateQuizSession({
+      currentQuestion: result.next_question,
+      answeredCount: session!.answeredCount + 1,
+      sessionComplete: result.session_complete,
+    });
+    setResult(null);
+    setSelectedOption(null);
+    setShowDispute(false);
+  }
+
+  if (session.sessionComplete || (!question && !result)) {
+    return (
+      <>
+        <h1 style={{ fontFamily: fonts.heading, fontSize: 24 }}>Quiz complete</h1>
+        <p style={{ color: colors.textMuted, marginBottom: 16 }}>
+          You answered {session.answeredCount} of {session.totalQuestions} questions.
+        </p>
+        <Link href="/categories" style={{ color: colors.cyan }}>
+          Study another category
+        </Link>
+      </>
+    );
+  }
+
+  if (!question) {
+    return <p style={{ color: colors.textMuted }}>Loading question...</p>;
+  }
+
+  return (
+    <div style={cardStyle}>
+      <p style={{ color: colors.textMuted, fontSize: 13 }}>
+        Question {session.answeredCount + 1} of {session.totalQuestions}
+      </p>
+      {question.status === "warned" && (
+        <p role="status" style={{ color: colors.textMuted, fontSize: 13 }}>
+          ⚠ AI-generated — verify against source
+        </p>
+      )}
+
+      <h2 style={{ fontFamily: fonts.heading, fontSize: 18, marginBottom: 16 }}>{question.stem}</h2>
+
+      <fieldset disabled={submitting || result !== null} style={{ border: "none", margin: 0, padding: 0 }}>
+        {question.options.map((option) => (
+          <label key={option.id} style={optionStyle(option.id, selectedOption, result)}>
+            <input
+              type="radio"
+              name="answer"
+              value={option.id}
+              checked={selectedOption === option.id}
+              onChange={() => setSelectedOption(option.id)}
+            />
+            {option.text}
+          </label>
+        ))}
+      </fieldset>
+
+      {error && (
+        <p role="alert" style={{ color: colors.red }}>
+          {error}
+        </p>
+      )}
+
+      {!result && (
+        <button onClick={submitAnswer} disabled={!selectedOption || submitting} style={primaryButtonStyle}>
+          {submitting ? "Submitting..." : "Submit answer"}
+        </button>
+      )}
+
+      {result && (
+        <section style={{ borderTop: `1px solid ${colors.border}`, marginTop: 16, paddingTop: 16 }}>
+          <p style={{ color: result.is_correct ? colors.green : colors.red, fontWeight: 600 }}>
+            {result.is_correct ? "Correct!" : "Incorrect."}
+          </p>
+          {!result.is_correct && (
+            <p>
+              Correct answer:{" "}
+              {question.options.find((o) => o.id === result.correct_option_id)?.text ?? result.correct_option_id}
+            </p>
+          )}
+          <p style={{ color: colors.textMuted }}>{result.explanation}</p>
+          <p style={{ color: colors.textMuted, fontSize: 13 }}>
+            Source: {String(result.citation.locator ?? "")}
+            {result.status === "warned" && " (⚠ AI-generated — verify against source)"}
+          </p>
+
+          <RatingForm questionId={question.id} />
+
+          {!showDispute ? (
+            <button onClick={() => setShowDispute(true)} style={secondaryButtonStyle}>
+              Dispute this item
+            </button>
+          ) : (
+            <DisputeForm questionId={question.id} />
+          )}
+
+          <div>
+            <button onClick={goToNext} style={primaryButtonStyle}>
+              {session.answeredCount + 1 >= session.totalQuestions ? "Finish" : "Next question"}
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export default function QuizSessionPage() {
+  return (
+    <RequireAuth>
+      <AppShell active="categories">
+        <QuizTaking />
+      </AppShell>
+    </RequireAuth>
+  );
+}

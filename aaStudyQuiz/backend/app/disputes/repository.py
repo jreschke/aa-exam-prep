@@ -1,0 +1,53 @@
+"""
+Dispute repository (T044). Constitution III/FR-005: submitting a dispute
+immediately reverts the disputed question to 'warned' status (if it was
+'confirmed') - a dispute in flight means the item can no longer be shown
+as verified, regardless of how the dispute is eventually resolved.
+"""
+import uuid
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.orm import Dispute, Question, utc_now
+
+
+async def create_dispute(
+    db: AsyncSession, *, question_id: uuid.UUID, user_id: str, claimed_error: str, user_source: str
+) -> Dispute:
+    question = await db.get(Question, question_id)
+    if question is None:
+        raise ValueError(f"no question with id {question_id}")
+
+    # Only 'confirmed' reverts. An 'excluded' question must never come back because of a dispute.
+    if question.status == "confirmed":
+        question.status = "warned"
+
+    dispute = Dispute(
+        question_id=question_id,
+        user_id=uuid.UUID(user_id),
+        claimed_error=claimed_error,
+        user_source=user_source,
+        status="open",
+    )
+    db.add(dispute)
+    await db.commit()
+    await db.refresh(dispute)
+    return dispute
+
+
+async def get_dispute(db: AsyncSession, dispute_id: uuid.UUID) -> Dispute | None:
+    return await db.get(Dispute, dispute_id)
+
+
+def mark_resolved(
+    dispute: Dispute,
+    *,
+    status: str,
+    resolution_notes: str | None,
+    pipeline_change_id: uuid.UUID | None = None,
+) -> None:
+    """Updates the dispute in the current transaction. The caller commits."""
+    dispute.status = status
+    dispute.resolution_notes = resolution_notes
+    dispute.pipeline_change_id = pipeline_change_id
+    dispute.resolved_at = utc_now()

@@ -1,0 +1,21 @@
+# Generated skeleton. Run `fly launch` from backend/ with your own Fly.io account
+# to get an app name assigned, or edit `app` below after `fly apps create`.
+app = "aa-exam-prep-api"
+primary_region = "iad"
+
+[build]
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = true
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 512
+
+# Secrets (DATABASE_URL, REDIS_URL, NVIDIA_API_KEY, SUPABASE_JWT_SECRET, SUPABASE_URL, ADMIN_USER_IDS)
+# are NOT set here. Set them via: fly secrets set KEY=value -c backend/fly.toml

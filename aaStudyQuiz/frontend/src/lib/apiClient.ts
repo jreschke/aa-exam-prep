@@ -1,0 +1,206 @@
+import { supabase } from "./supabaseClient";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+async function authHeaders(): Promise<Record<string, string>> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(await authHeaders()),
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}${body ? `: ${body}` : ""}`);
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  return (await res.json()) as T;
+}
+
+export interface TaxonomyCategory {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  exam_blueprint_weight: number | null;
+  version: number;
+}
+
+export interface QuizQuestion {
+  id: string;
+  stem: string;
+  options: { id: string; text: string }[];
+  status: string;
+}
+
+export interface QuizSessionResponse {
+  session_id: string;
+  mode: string;
+  total_questions: number;
+  first_question: QuizQuestion | null;
+}
+
+export interface AnswerResult {
+  is_correct: boolean;
+  correct_option_id: string;
+  explanation: string;
+  citation: Record<string, unknown>;
+  status: string;
+  next_question: QuizQuestion | null;
+  session_complete: boolean;
+}
+
+export interface DisputeResponse {
+  id: string;
+  question_id: string;
+  status: string;
+  claimed_error: string;
+  user_source: string;
+  lead_locator: string | null;
+}
+
+export interface RatingResponse {
+  id: string;
+  question_id: string;
+  source: string;
+  is_administrative: boolean;
+  has_incorrect_answer: boolean;
+  too_easy: boolean;
+  poorly_written: boolean;
+  quality_score: number | null;
+  question_hidden: boolean;
+}
+
+export interface ReviewQuestion {
+  id: string;
+  stem: string;
+  options: { id: string; text: string; is_correct: boolean }[];
+  explanation: string;
+  citation: Record<string, unknown>;
+  status: string;
+  hidden_by_admin: boolean;
+}
+
+export interface OpenDispute {
+  id: string;
+  claimed_error: string;
+  user_source: string;
+  created_at: string;
+  question: ReviewQuestion;
+}
+
+export interface FlaggedQuestion {
+  flagged_at: string;
+  is_administrative: boolean;
+  has_incorrect_answer: boolean;
+  question: ReviewQuestion;
+}
+
+export type DisputeResolution =
+  | {
+      outcome: "validated";
+      changed_component: "prompt" | "retrieval_index" | "knowledge_base" | "question_direct_edit";
+      description: string;
+      exclude_question: boolean;
+    }
+  | { outcome: "rejected"; resolution_notes: string };
+
+export interface QuizAttemptResponse {
+  id: string;
+  mode: "category" | "comprehensive";
+  category_ids: string[];
+  category_label: string;
+  total_questions: number;
+  correct_count: number;
+  completed_at: string;
+}
+
+export interface MasteryRecordResponse {
+  id: string;
+  sub_category_id: string;
+  attempts: number;
+  correct_count: number;
+  consecutive_full_passes: number;
+  mastery_status: "unmastered" | "mastered";
+  retention_preference: "reduced_rate" | "excluded";
+}
+
+export const api = {
+  getMe: () => request<{ user_id: string; is_admin: boolean }>("/me"),
+
+  listOpenDisputes: () => request<OpenDispute[]>("/admin/disputes"),
+
+  resolveDispute: (disputeId: string, resolution: DisputeResolution) =>
+    request<DisputeResponse>(`/disputes/${disputeId}/resolve`, {
+      method: "POST",
+      body: JSON.stringify(resolution),
+    }),
+
+  listFlaggedQuestions: () => request<FlaggedQuestion[]>("/admin/flagged-questions"),
+
+  hideQuestion: (questionId: string) =>
+    request<ReviewQuestion>(`/admin/questions/${questionId}/hide`, { method: "POST" }),
+
+  restoreQuestion: (questionId: string) =>
+    request<ReviewQuestion>(`/admin/questions/${questionId}/restore`, { method: "POST" }),
+
+  listCategories: (parentId?: string) =>
+    request<TaxonomyCategory[]>(`/taxonomy${parentId ? `?parent_id=${parentId}` : ""}`),
+
+  startCategorySession: (categoryIds: string[]) =>
+    request<QuizSessionResponse>("/quiz/sessions", {
+      method: "POST",
+      body: JSON.stringify({ mode: "category", category_ids: categoryIds }),
+    }),
+
+  startComprehensiveSession: (questionCount: number) =>
+    request<QuizSessionResponse>("/quiz/sessions", {
+      method: "POST",
+      body: JSON.stringify({ mode: "comprehensive", question_count: questionCount }),
+    }),
+
+  submitAnswer: (sessionId: string, questionId: string, answerOptionId: string) =>
+    request<AnswerResult>(`/quiz/sessions/${sessionId}/answers`, {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId, answer_option_id: answerOptionId }),
+    }),
+
+  submitDispute: (questionId: string, claimedError: string, userSource: string) =>
+    request<DisputeResponse>("/disputes", {
+      method: "POST",
+      body: JSON.stringify({ question_id: questionId, claimed_error: claimedError, user_source: userSource }),
+    }),
+
+  submitRating: (
+    questionId: string,
+    flags: { is_administrative: boolean; has_incorrect_answer: boolean; too_easy: boolean; poorly_written: boolean }
+  ) =>
+    request<RatingResponse>(`/questions/${questionId}/ratings`, {
+      method: "POST",
+      body: JSON.stringify(flags),
+    }),
+
+  listQuizAttempts: (userId: string, limit = 20) =>
+    request<QuizAttemptResponse[]>(`/users/${userId}/quiz-attempts?limit=${limit}`),
+
+  getMastery: (userId: string) => request<MasteryRecordResponse[]>(`/users/${userId}/mastery`),
+
+  resetMastery: (userId: string) => request<void>(`/users/${userId}/mastery`, { method: "DELETE" }),
+
+  setRetentionPreference: (userId: string, subCategoryId: string, preference: "reduced_rate" | "excluded") =>
+    request<MasteryRecordResponse>(`/users/${userId}/mastery/${subCategoryId}/retention`, {
+      method: "PATCH",
+      body: JSON.stringify({ preference }),
+    }),
+};

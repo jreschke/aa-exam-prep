@@ -1,0 +1,53 @@
+# Isolated local Postgres used to trial the medical-domain models (MedEmbed-
+# large-v0.1 embeddings + meditron:7b chat, both served by the existing
+# Ollama container from docker-compose.llm.yml - see that file for chat/
+# embedding servers). meditron:7b was rejected (0/10 on a bakeoff - see
+# docker-compose.llm.yml), but MedEmbed-large-v0.1 tested well enough here
+# that it became the real shared Supabase DB's actual embedding model - the
+# real DB is embedded with MedEmbed-large-v0.1, not the mxbai-embed-large
+# it started on.
+#
+# This DB was deliberately kept SEPARATE from:
+#   - the real shared Supabase DB (968 real questions, 13,642 real chunks) -
+#     so the meditron:7b trial couldn't write junk into production data.
+#   - docker-compose.test.yml's Postgres - that one is ephemeral pytest
+#     infra, wiped by `down -v`; this one needs to persist between the
+#     ingestion run and later experimentation, so it has its own named
+#     volume instead of relying on the anonymous container layer.
+#
+# Same schema as the real DB (MedEmbed is 1024-dim like the existing
+# vector(1024) column already expects, so no migration variant is needed -
+# the real, unmodified migration files are mounted as-is).
+#
+# USAGE:
+#   docker compose -f docker-compose.medllm.yml up -d
+#   # then point .env at it - see the "medllm block" in .env's comments
+#   python -m scripts.seed_taxonomy
+#   python -m scripts.bulk_ingest --pdf-dir ... --md-dir ...
+#
+# Port 15432 (not Postgres's default 5432, not test's 54329, and not 55432 -
+# that one landed inside a Windows-reserved dynamic port exclusion range on
+# this machine and refused to bind) so this never collides with anything.
+services:
+  medllm-db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: aa_exam_prep_medllm
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "15432:5432"
+    volumes:
+      - medllm_db_data:/var/lib/postgresql/data
+      - ./migrations/001_source_resource.sql:/docker-entrypoint-initdb.d/001_source_resource.sql:ro
+      - ./migrations/002_taxonomy_category.sql:/docker-entrypoint-initdb.d/002_taxonomy_category.sql:ro
+      - ./migrations/003_question.sql:/docker-entrypoint-initdb.d/003_question.sql:ro
+      - ./migrations/004_dispute.sql:/docker-entrypoint-initdb.d/004_dispute.sql:ro
+      - ./migrations/005_pipeline_change.sql:/docker-entrypoint-initdb.d/005_pipeline_change.sql:ro
+      - ./migrations/006_mastery_record.sql:/docker-entrypoint-initdb.d/006_mastery_record.sql:ro
+      - ./migrations/007_resource_chunk.sql:/docker-entrypoint-initdb.d/007_resource_chunk.sql:ro
+      - ./migrations/009_question_excluded_status.sql:/docker-entrypoint-initdb.d/009_question_excluded_status.sql:ro
+      - ./migrations/010_question_evaluation.sql:/docker-entrypoint-initdb.d/010_question_evaluation.sql:ro
+
+volumes:
+  medllm_db_data:

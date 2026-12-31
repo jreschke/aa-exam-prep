@@ -1,0 +1,79 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aaStudyQuiz/backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: aa_exam_prep_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 63799:6379
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:54329/aa_exam_prep_test
+      REDIS_URL: redis://localhost:63799
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - name: Apply migrations (008 is superseded, see its header)
+        run: |
+          for f in migrations/0*.sql; do
+            case "$f" in *008_*) continue ;; esac
+            psql "postgresql://postgres:postgres@localhost:54329/aa_exam_prep_test" -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - run: pytest
+
+  frontend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aaStudyQuiz/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run test
+
+  # Vercel deploys the frontend itself, through its GitHub integration.
+  deploy-backend:
+    needs: [backend-tests, frontend-tests]
+    # Production deploys run only from the private deployment repo.
+    if: github.repository == 'jreschke/rough-draft-aa-project' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aaStudyQuiz/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - run: flyctl deploy --remote-only
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

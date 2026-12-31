@@ -1,0 +1,40 @@
+# Local test infrastructure - Postgres (with pgvector) + Redis, isolated
+# from the live Supabase/Upstash instances the app uses in dev/prod.
+#
+# USAGE:
+#   docker compose -f docker-compose.test.yml up -d
+#   cp .env.test.example .env.test   # first time only
+#   pytest -q
+#
+# Ports are deliberately non-default so this never collides with a local
+# Postgres/Redis install. Migrations 001-007 auto-apply on first start via
+# Postgres's docker-entrypoint-initdb.d convention (each mounted file runs
+# once, in the listed order, only when the data volume is empty - run
+# `docker compose -f docker-compose.test.yml down -v` to reset the schema).
+# 008_primekg.sql is intentionally excluded: it's superseded/not run in
+# production either (see that file's header).
+services:
+  test-db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: aa_exam_prep_test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "54329:5432"
+    volumes:
+      - ./migrations/001_source_resource.sql:/docker-entrypoint-initdb.d/001_source_resource.sql:ro
+      - ./migrations/002_taxonomy_category.sql:/docker-entrypoint-initdb.d/002_taxonomy_category.sql:ro
+      - ./migrations/003_question.sql:/docker-entrypoint-initdb.d/003_question.sql:ro
+      - ./migrations/004_dispute.sql:/docker-entrypoint-initdb.d/004_dispute.sql:ro
+      - ./migrations/005_pipeline_change.sql:/docker-entrypoint-initdb.d/005_pipeline_change.sql:ro
+      - ./migrations/006_mastery_record.sql:/docker-entrypoint-initdb.d/006_mastery_record.sql:ro
+      - ./migrations/007_resource_chunk.sql:/docker-entrypoint-initdb.d/007_resource_chunk.sql:ro
+      - ./migrations/009_question_excluded_status.sql:/docker-entrypoint-initdb.d/009_question_excluded_status.sql:ro
+      - ./migrations/010_question_evaluation.sql:/docker-entrypoint-initdb.d/010_question_evaluation.sql:ro
+      - ./migrations/011_quiz_attempt.sql:/docker-entrypoint-initdb.d/011_quiz_attempt.sql:ro
+
+  test-redis:
+    image: redis:7-alpine
+    ports:
+      - "63799:6379"
