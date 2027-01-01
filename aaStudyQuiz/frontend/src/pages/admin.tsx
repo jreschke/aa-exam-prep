@@ -1,3 +1,4 @@
+import { PresentationAccess } from "@/components/PresentationAccess";
 import { useEffect, useState, type CSSProperties } from "react";
 
 import { AppShell } from "@/components/AppShell";
@@ -277,6 +278,7 @@ export default function AdminPage() {
   return (
     <RequireAuth>
       <AppShell active="admin">
+        <PresentationAccess />
         <AdminReview />
       </AppShell>
     </RequireAuth>

@@ -1,3 +1,4 @@
+import { SourceReference } from "@/components/SourceReference";
 import { useRouter } from "next/router";
 import { useState } from "react";
 import Link from "next/link";
@@ -186,10 +187,7 @@ function QuizTaking() {
             </p>
           )}
           <p style={{ color: colors.textMuted }}>{result.explanation}</p>
-          <p style={{ color: colors.textMuted, fontSize: 13 }}>
-            Source: {String(result.citation.locator ?? "")}
-            {result.status === "warned" && " (⚠ AI-generated — verify against source)"}
-          </p>
+          <SourceReference citation={result.citation} warned={result.status === "warned"} />
 
           <RatingForm questionId={question.id} />
 

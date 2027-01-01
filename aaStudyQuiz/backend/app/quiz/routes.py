@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_current_user_id
 from app.db import get_db
 from app.mastery.repository import list_for_user, record_pass_result
+from app.presentations import citation_for
 from app.quiz.answer_evaluation import evaluate_answer
 from app.quiz.repository import get_question, get_question_ids_by_category
 from app.quiz.sampler_category import (
@@ -189,6 +190,7 @@ async def submit_answer(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    citation = await citation_for(db, result.citation, user_id)
     add_answer(state, question_id, body.answer_option_id, is_correct=result.is_correct)
 
     if state["mode"] == "category":
@@ -237,7 +239,7 @@ async def submit_answer(
         is_correct=result.is_correct,
         correct_option_id=result.correct_option_id,
         explanation=result.explanation,
-        citation=result.citation,
+        citation=citation,
         status=result.status,
         next_question=next_question_out,
         session_complete=(next_id is None),

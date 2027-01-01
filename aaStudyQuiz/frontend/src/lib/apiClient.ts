@@ -137,6 +137,20 @@ export interface MasteryRecordResponse {
 }
 
 export const api = {
+  presentationUsers: () => request<string[]>("/admin/presentation-access"),
+  setPresentationAccess: (id: string, approved: boolean) =>
+    request("/admin/presentation-access/" + encodeURIComponent(id), {
+      method: "PUT", body: JSON.stringify({ approved }),
+    }),
+  checkLocalAccess: (id: string, revision: string, signal: AbortSignal) =>
+    request<{ allowed: boolean }>(`/presentations/${encodeURIComponent(id)}/${encodeURIComponent(revision)}/local-access`,
+      { method: "POST", signal, cache: "no-store" }),
+  presentation: async (id: string, revision: string, signal: AbortSignal) => {
+    const res = await fetch(API_URL + "/presentations/" + encodeURIComponent(id) + "/" + encodeURIComponent(revision),
+      { headers: await authHeaders(), signal, cache: "no-store" });
+    if (!res.ok) throw new Error("Presentation unavailable");
+    return res.arrayBuffer();
+  },
   getMe: () => request<{ user_id: string; is_admin: boolean }>("/me"),
 
   listOpenDisputes: () => request<OpenDispute[]>("/admin/disputes"),
