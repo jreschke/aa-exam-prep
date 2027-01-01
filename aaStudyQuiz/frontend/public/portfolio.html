@@ -182,6 +182,7 @@ footer{padding:18px max(5vw,16px);font-size:13px;color:var(--soft)}
       <p style="margin-top:10px">An evaluation harness for pulling data out of scanned county land records, such as deeds, mortgages and federal liens. It compares OCR engines against hand-verified ground truth, re-runs OCR on poor pages, and compares regular expression rules and NLP document type classification against a local LLM's output. Then it runs frontier LLMs with only images, only OCR text, and both, to check whether the increased token cost is worth the improved accuracy.</p>
       <p>Medical documents have similar OCR and document type complexities, but the stakes are higher because of PHI, and an incorrect value can mean a serious financial or health risk for the patient.</p>
       <div class="stack"><span>Python</span><span>OCR engine comparison</span><span>Local LLM</span><span>Regex + rules</span><span>Ground truth eval</span><span>Frontier LLMs</span></div>
+      <p><a href="https://github.com/jreschke/land-records-extractor">View code</a></p>
     </div>
     <div class="q5">
       <div class="q"><b>Who it's for</b><p>Title and county records teams who index recorded documents by hand.</p></div>
@@ -198,7 +199,7 @@ footer{padding:18px max(5vw,16px);font-size:13px;color:var(--soft)}
       <h3>AA Exam Prep</h3>
       <p style="margin-top:10px">A quiz app for Anesthesia Assistant certification prep. Every question is grounded in a real source, such as lecture slides or a study guide, and cites it inline. A separate LLM judge scores every item, and an auto-fixer repairs flagged questions before they're served again.</p>
       <div class="stack"><span>FastAPI</span><span>Postgres + pgvector</span><span>Llama 3.1 8B via Ollama</span><span>MedEmbed</span><span>Claude as judge</span><span>Next.js</span><span>Fly.io + Vercel</span></div>
-      <p><a href="/anesthesia-assistant-study-tool">Open the tool</a></p>
+      <p><a href="/anesthesia-assistant-study-tool">Open the tool</a> · <a href="https://github.com/jreschke/aa-exam-prep">View code</a></p>
     </div>
     <div class="q5">
       <div class="q"><b>Who it's for</b><p>AA students studying for their certification exam. Mastery tracking steers each quiz toward the sub-categories they haven't mastered yet.</p></div>
