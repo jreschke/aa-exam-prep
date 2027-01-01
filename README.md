@@ -92,3 +92,7 @@ cd aaStudyQuiz/frontend && npx vitest run
   flexible assessment modes, licensing & data integrity, iterative QA,
   adaptive memory & mastery tracking) that every pipeline decision in this
   repo is checked against
+
+## Presentation references
+
+See [Presentation setup](aaStudyQuiz/PRESENTATIONS.md) for citation matching, optional local PDFs and approved viewer access.

@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""
     supabase_url: str = ""
 
+    presentation_dir: str = ""
+    presentation_bucket: str = ""
+    supabase_service_role_key: str = ""
     # Comma-separated Supabase user ids allowed to use admin routes (app.auth.require_admin).
     admin_user_ids: str = ""
 

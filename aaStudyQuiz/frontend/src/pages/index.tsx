@@ -1,3 +1,4 @@
+import { FolderSettings } from "@/components/LocalPresentations";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -104,6 +105,7 @@ function Home() {
         <ActionCard href="/comprehensive" title="Comprehensive quiz" subtitle="A weighted mix across all categories" />
         <ActionCard href="/stats" title="My stats" subtitle="See mastery progress and accuracy" />
       </div>
+      <FolderSettings />
     </>
   );
 }

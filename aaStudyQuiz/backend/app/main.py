@@ -54,6 +54,7 @@ from app.disputes.routes import router as disputes_router
 from app.evaluation.routes import router as evaluation_router
 from app.ingestion.routes import router as ingestion_router
 from app.mastery.routes import router as mastery_router
+from app.presentations import router as presentation_router
 from app.quiz.routes import router as quiz_router
 from app.quiz_attempts.routes import router as quiz_attempts_router
 from app.taxonomy.routes import router as taxonomy_router
@@ -66,3 +67,4 @@ app.include_router(mastery_router)
 app.include_router(evaluation_router)
 app.include_router(quiz_attempts_router)
 app.include_router(admin_router)
+app.include_router(presentation_router)
