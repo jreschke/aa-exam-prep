@@ -50,43 +50,43 @@ yet.
 
 ## Repo layout
 
-- `backend/` — FastAPI app (`app/`), raw SQL migrations (`migrations/`),
+- `aaStudyQuiz/backend/` — FastAPI app (`app/`), raw SQL migrations (`migrations/`),
   one-off scripts (`scripts/`), tests (`tests/`)
-- `frontend/` — Next.js app (`src/`)
-- `.github/workflows/ci-cd.yml` at the repo root — tests on every PR/push
-  to `main`; deploys `backend/` to Fly.io and relies on Vercel's GitHub
+- `aaStudyQuiz/frontend/` — Next.js app (`src/`)
+- `.github/workflows/ci-cd.yml` — tests on every PR/push
+  to `main`; deploys `aaStudyQuiz/backend/` to Fly.io and relies on Vercel's GitHub
   integration for the frontend
 
 ## Getting started
 
-See [`quickstart.md`](quickstart.md) for full setup (env vars, migrations,
+See [`quickstart.md`](aaStudyQuiz/quickstart.md) for full setup (env vars, migrations,
 seeding, running both apps locally) and a golden-path walkthrough of the
 whole feature set.
 
 ```bash
 # backend
-cd backend && pip install -e . && cp .env.example .env
+cd aaStudyQuiz/backend && pip install -e . && cp .env.example .env
 uvicorn app.main:app --reload
 
 # frontend
-cd frontend && npm install && cp .env.example .env.local
+cd aaStudyQuiz/frontend && npm install && cp .env.example .env.local
 npm run dev
 ```
 
 ## Testing
 
 ```bash
-cd backend && pytest       # contract/unit always run; DB/Redis-backed tests skip cleanly without live infra
-cd frontend && npx vitest run
+cd aaStudyQuiz/backend && pytest       # contract/unit always run; DB/Redis-backed tests skip cleanly without live infra
+cd aaStudyQuiz/frontend && npx vitest run
 ```
 
 ## Docs
 
-- [`quickstart.md`](quickstart.md) — setup, run, golden-path check, deploy
-- [`spec.md`](spec.md) — feature spec
-- [`plan.md`](plan.md) — implementation plan
-- [`tasks.md`](tasks.md) — task breakdown and live test status
-- [`constitution.md`](constitution.md) — the nine project principles
+- [`quickstart.md`](aaStudyQuiz/quickstart.md) — setup, run, golden-path check, deploy
+- [`spec.md`](aaStudyQuiz/spec.md) — feature spec
+- [`plan.md`](aaStudyQuiz/plan.md) — implementation plan
+- [`tasks.md`](aaStudyQuiz/tasks.md) — task breakdown and live test status
+- [`constitution.md`](aaStudyQuiz/constitution.md) — the nine project principles
   (source-grounded content only, traceable citations, warned-release +
   user-sourced correction, exam-aligned taxonomy, defensible MCQ design,
   flexible assessment modes, licensing & data integrity, iterative QA,
