@@ -29,7 +29,7 @@ def test_render_encodes_item_writing_rules():
 def test_template_id_is_stable():
     # Same template version should always report the same id, since
     # generation_metadata.prompt_template_id depends on this being stable
-    assert MCQ_GENERATION_TEMPLATE_ID == "mcq-gen-v3"
+    assert MCQ_GENERATION_TEMPLATE_ID == "mcq-gen-v4"
 
 
 def test_render_omits_facts_section_when_no_primekg_facts():

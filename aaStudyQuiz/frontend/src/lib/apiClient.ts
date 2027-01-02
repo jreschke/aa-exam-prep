@@ -175,11 +175,21 @@ export interface ReviewCoverage {
 }
 
 export type ReviewAction = "verify" | "correct" | "categorize";
+export type ManualDecision = {
+  version: number; action: "flag" | "deleted" | "human"; reason: string;
+  invalidate?: boolean; stem?: string; choices?: string[]; correct?: number;
+  explanation?: string; topic_id?: string; source_text?: string;
+};
 export type ReviewItem = {
+  priority?: string; reasons?: string[];
   id: string; stem: string; version: number; topic: string; status: string;
   review_state: string; request: string | null;
 };
 export type ReviewDetail = {
+  notes?: { action: string; reason: string; created_at: string; source_text?: string }[];
+  screen?: { priority: string; reasons: string[] };
+  ratings?: Record<string,boolean>[];
+  disputed?: boolean; other_hold?: boolean;
   worker_recent?: boolean;
   id: string; stem: string; version: number; current_version: number; topic_id: string;
   status: string; review_state: string; explanation: string;
@@ -198,8 +208,13 @@ export type ReviewDetail = {
 };
 
 export const api = {
-  reviews: (state: string, topic: string, search: string, offset: number) => {
+  manualReview: (id: string, body: ManualDecision) =>
+    request<{ version: number; status: string }>(`/admin/reviews/${id}/human`, {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  reviews: (state: string, topic: string, search: string, offset: number, available = false) => {
     const params = new URLSearchParams({ state, search, offset: String(offset) });
+    if (available) params.set("available", "true");
     if (topic) params.set("topic", topic);
     return request<{ items: ReviewItem[]; total: number; worker_recent?: boolean }>(`/admin/reviews?${params}`, { cache: "no-store" });
   },

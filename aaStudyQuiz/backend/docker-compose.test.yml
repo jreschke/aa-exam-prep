@@ -38,6 +38,7 @@ services:
       - ./migrations/014_question_review.sql:/docker-entrypoint-initdb.d/014_question_review.sql:ro
       - ./migrations/015_answer_history.sql:/docker-entrypoint-initdb.d/015_answer_history.sql:ro
       - ./migrations/016_review_center.sql:/docker-entrypoint-initdb.d/016_review_center.sql:ro
+      - ./migrations/017_human_review.sql:/docker-entrypoint-initdb.d/017_human_review.sql:ro
 
   test-redis:
     image: redis:7-alpine

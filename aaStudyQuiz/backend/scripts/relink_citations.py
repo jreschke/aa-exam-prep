@@ -119,6 +119,8 @@ def _search_text(question: Question) -> str:
 
 def _in_scope(question: Question) -> bool:
     """Live questions, plus ones this script held back. Anything excluded for another reason stays out."""
+    if getattr(question, "review_state", None) in ("human", "deleted"):
+        return False
     return question.status != "excluded" or HOLD_KEY in question.generation_metadata
 
 

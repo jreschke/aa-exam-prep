@@ -30,6 +30,9 @@ async def list_flagged_by(db: AsyncSession, user_id: str, limit: int = 200) -> l
         select(Question, QuestionEvaluation)
         .join(QuestionEvaluation, QuestionEvaluation.question_id == Question.id)
         .where(
+            Question.review_state != "deleted",
+            or_(QuestionEvaluation.question_version == Question.version,
+                QuestionEvaluation.question_version.is_(None) & (Question.review_state != "human")),
             QuestionEvaluation.source == "human",
             QuestionEvaluation.user_id == uuid.UUID(user_id),
             or_(QuestionEvaluation.is_administrative.is_(True), QuestionEvaluation.has_incorrect_answer.is_(True)),

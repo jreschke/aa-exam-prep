@@ -319,3 +319,87 @@ async def test_center_correction_requires_new_verdict(db_session, judge, monkeyp
     assert await process(db, await claim(db)) == "passed"
     assert q.version == 2 and q.stem == "Edited stem"
     assert (await detail(q.id, 1, db, admin))["versions"][1]["invalid_reason"]
+
+
+async def test_admin_verification_overrides_model_and_archives(db_session, judge):
+    from fastapi import HTTPException
+
+    from app.admin.repository import restore_question
+    from app.admin.reviews import HumanAction, detail, human_action, queue
+
+    db = db_session
+    admin = str(uuid.uuid4())
+    q, topic = await seed(db)
+    judge.return_value = verdict(too_easy=True)
+    assert await review.review_one(db, q.id, 1) == "held"
+    await human_action(q.id, HumanAction(version=1, action="flag", reason="Course only"), db, admin)
+    assert (await queue("flagged", topic.id, "", 0, db, admin))["total"] == 1
+    body = HumanAction(
+        version=1,
+        action="human",
+        reason="Checked slide",
+        stem="Pick B",
+        choices=list("ABCD"),
+        correct=1,
+        explanation="Second",
+        source_text="Reviewed source",
+        invalidate=True,
+    )
+    with pytest.raises(HTTPException) as err:
+        await human_action(q.id, body, db, admin)
+    assert err.value.status_code == 403
+    await db.execute(
+        text("INSERT INTO presentation_access(user_id,approved,changed_by) VALUES (:uid,true,:uid)"),
+        {"uid": uuid.UUID(admin)},
+    )
+    await human_action(q.id, body, db, admin)
+    assert q.review_state == "human" and q.version == 2 and q.status == "confirmed"
+    assert await get_question(db, q.id)
+    assert (await queue("flagged", topic.id, "", 0, db, admin))["total"] == 0
+    assert await review.review_one(db, q.id, 2) == "stale"
+    info = await detail(q.id, None, db, admin)
+    assert info["notes"][0]["source_text"] == "Reviewed source" and not info["actions"]
+    assert info["versions"][1]["invalid_reason"] == "Invalidated during human review"
+    assert info["options"][1]["is_correct"] and info["passage"] == PASSAGE
+    assert (await detail(q.id, None, db, str(uuid.uuid4())))["notes"][0]["source_text"] is None
+    with pytest.raises(HTTPException):
+        await human_action(q.id, body, db, admin)
+    await human_action(q.id, HumanAction(version=2, action="deleted", reason="Duplicate"), db, admin)
+    await restore_question(db, q.id)
+    assert q.review_state == "deleted" and not await get_question(db, q.id)
+    assert (await detail(q.id, 3, db, admin))["notes"][0]["reason"] == "Duplicate"
+
+
+async def test_human_supersedes_queued_request_and_preserves_holds(db_session):
+    from fastapi import HTTPException
+
+    from app.admin.reviews import Action, HumanAction, human_action, queue, request_action
+
+    db = db_session
+    admin = str(uuid.uuid4())
+    q, topic = await seed(db)
+    await request_action(q.id, Action(version=1, action="verify"), db, admin)
+    q.status = "excluded"
+    q.generation_metadata = {"citation_hold": {"previous_status": "warned"}}
+    await db.commit()
+    await db.execute(text("INSERT INTO exam_screen VALUES(:qid,1,'replace',ARRAY['Course'])"), {"qid": q.id})
+    assert (await queue("replace", topic.id, "", 0, db, admin))["total"] == 1
+    assert (await queue("replace", topic.id, "", 0, db, admin, True))["total"] == 0
+    body = HumanAction(
+        version=1,
+        action="human",
+        reason="Revised",
+        stem="First?",
+        choices=list("ABCD"),
+        correct=0,
+        explanation="First",
+    )
+    await human_action(q.id, body, db, admin)
+    assert q.review_state == "human" and q.status == "excluded"
+    assert (await queue("replace", topic.id, "", 0, db, admin))["total"] == 0
+    assert (
+        await db.scalar(text("SELECT state FROM review_request WHERE question_id=:qid"), {"qid": q.id})
+        == "stale"
+    )
+    with pytest.raises(HTTPException):
+        await request_action(q.id, Action(version=2, action="verify"), db, admin)
