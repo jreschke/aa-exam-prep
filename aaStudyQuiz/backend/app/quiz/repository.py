@@ -21,7 +21,7 @@ def eligible():
     )
     return (
         Question.status.in_(["warned", "confirmed"])
-        & Question.review_state.in_(["legacy", "passed"])
+        & Question.review_state.in_(["legacy", "passed", "human"])
         & ~open_dispute
         & text(
             "NOT EXISTS (SELECT 1 FROM invalid_revision iv WHERE iv.question_id=question.id AND iv.version=question.version)"

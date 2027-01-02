@@ -1,9 +1,12 @@
+import { HumanReview } from "./HumanReview";
 import { useEffect, useRef, useState } from "react";
 import { api, type ReviewAction, type ReviewDetail, type ReviewItem, type TaxonomyCategory } from "@/lib/apiClient";
 import { SourceReference } from "./SourceReference";
 import s from "./ReviewCenter.module.css";
 
 const label: Record<string, string> = {
+  human: "Human verified", deleted: "Deleted", flagged: "My flags", flag: "Flagged",
+  replace: "Consider replacing", rewrite: "Rewrite", check: "Check wording", routine: "Other screened",
   held: "Held", passed: "Passed", pending: "Awaiting review", legacy: "Awaiting audit",
   all: "All questions", requests: "Requests", queued: "Queued on Mac", running: "Running",
   stale: "Version changed", failed: "Failed", moved: "Topic changed",
@@ -99,6 +102,15 @@ function Inspector({ id, topics, close, onChange }: {
           r.too_easy && "Too easy", r.poorly_written && "Writing issue", r.source_support && "Source support · " + r.source_support].filter(Boolean).join(" · ")}</span>
         <div className={s.meta}>{r.model_name} · {r.prompt_template_id} {r.reviewed_at && " · " + date(r.reviewed_at)}</div>
       </div>}
+      {data.screen && <div className={s.reason}>
+        <strong>Exam fit · {label[data.screen.priority]}</strong>
+        {data.screen.reasons.map(reason => <p key={reason}>{reason}</p>)}
+      </div>}
+      {data.ratings?.map((rating,i) => Object.values(rating).some(Boolean) && <p key={i}>Your quiz flags · {Object.keys(rating).filter(k => rating[k]).map(k => k.replaceAll("_"," ")).join(", ")}</p>)}
+      {data.notes?.map((n,i) => <div className={s.reason} key={i}>
+        <strong>{label[n.action]} · {date(n.created_at)}</strong><p>{n.reason}</p>
+        {n.source_text && <><strong>Corrected source text</strong><div className={s.quote}>{n.source_text}</div></>}
+      </div>)}
       <h3>{data.stem}</h3>
       <ol className={s.answers}>
         {data.options.map((o, i) => <li key={i} className={o.is_correct ? s.key : ""}>
@@ -107,6 +119,10 @@ function Inspector({ id, topics, close, onChange }: {
       </ol>
       <p><strong>Explanation</strong> · {data.explanation}</p>
       <SourceReference key={data.version} citation={data.citation} warned={data.status === "warned"} />
+      {current && data.review_state !== "deleted" && <HumanReview key={"manual-"+data.version} data={data} topics={topics}
+        busy={busy} lock={setBusy} saved={message => {
+          setVersion(undefined); setNotice(message); setData(undefined); refresh(); onChange();
+        }} />}
       <h3>Evidence comparison</h3>
       {!data.access ? <p>Presentation approval is required to read the source and reviewer excerpt.</p>
         : !data.passage ? <p>{data.source_changed ? "The source has changed since this review." : "No unique, cleared passage is available for this version."}</p>
@@ -133,14 +149,14 @@ function Inspector({ id, topics, close, onChange }: {
         </div>
       </div>)}
       {current && <>
-        <h3>Review actions</h3>
+        <h3>Automated review</h3>
         {recent && <p role="status">{label[recent.action]} · {label[recent.state]} · {date(recent.updated_at)}</p>}
         {active ? <p>{recent.state === "running" ? "Your Mac is processing this request." :
             data.worker_recent ? "The Mac worker checked in recently." : "Open Start Review Worker.command on your Mac to process this request."}
             {" "}This page updates automatically.</p>
-          : !data.actions.length ? <p>Resolve outstanding disputes or exclusions before requesting a change.</p>
+          : !data.actions.length ? <p>Automated review is unavailable for this revision.</p>
           : <>
-            <p className={s.meta}>Requests run on your Mac. Only an automated source check can approve a revision.</p>
+            <p className={s.meta}>Requests run on your Mac. Human verification takes precedence.</p>
             <div className={s.row}>
               {data.actions.includes("verify") && <button disabled={busy} className={s.primary} onClick={() => submit("verify")}>Queue verification</button>}
               {data.actions.includes("correct") && <button disabled={busy} onClick={() => submit("correct")}>Request correction</button>}
@@ -161,7 +177,8 @@ function Inspector({ id, topics, close, onChange }: {
   </>;
 }
 
-export function ReviewCenter({ filter, onChange }: { filter?: { topic: string }; onChange: () => void }) {
+export function ReviewCenter({ filter, onChange }: { filter?: { topic: string; id?: string }; onChange: () => void }) {
+  const [available, setAvailable] = useState(false);
   const [state, setState] = useState("held");
   const [topic, setTopic] = useState("");
   const [search, setSearch] = useState("");
@@ -178,8 +195,8 @@ export function ReviewCenter({ filter, onChange }: { filter?: { topic: string };
       .catch(() => setFailed(true));
   }, []);
   useEffect(() => {
-    if (!filter || !topics.length) return;
-    setState("held"); setSelected(""); setSearch(""); setOffset(0);
+    if (!filter || (!filter.id && !topics.length)) return;
+    setAvailable(false); setState(filter.id ? "flagged" : "held"); setSelected(filter.id ?? ""); setSearch(""); setOffset(0);
     setTopic(topics.find(t => t.name === filter.topic)?.id ?? "");
     top.current?.scrollIntoView?.({ block: "start" });
   }, [filter, topics]);
@@ -188,20 +205,27 @@ export function ReviewCenter({ filter, onChange }: { filter?: { topic: string };
     let live = true;
     setPage(undefined); setFailed(false);
     const timer = setTimeout(() => {
-      api.reviews(state, topic, search, offset).then(result => { if (live) setPage(result); })
+      api.reviews(state, topic, search, offset, available).then(result => { if (live) setPage(result); })
         .catch(() => { if (live) setFailed(true); });
     }, 200);
     return () => { live = false; clearTimeout(timer); };
-  }, [state, topic, search, offset, selected, reload]);
+  }, [state, topic, search, offset, selected, reload, available]);
 
   return <section className={s.center} ref={top} aria-label="Question Review Center">
     <h1>Question Review Center</h1>
     {selected ? <Inspector id={selected} topics={topics} onChange={onChange} close={() => setSelected("")} /> : <>
       <div className={s.row}>
-        {["held","pending","passed","requests","all"].map(key =>
-          <button key={key} aria-pressed={state === key} onClick={() => { setState(key); setOffset(0); }}>{label[key]}</button>)}
+        {["flagged","replace","rewrite","check","routine","human","deleted","held","pending","passed","requests","all"].map(key =>
+          <button key={key} aria-pressed={state === key} onClick={() => { setState(key); setOffset(0); if (["flagged","deleted","held"].includes(key)) setAvailable(false); }}>{label[key]}</button>)}
       </div>
+      <p className={s.meta}>Exam fit suggestions screen for course content, repeated stems and writing problems. They do not establish clinical accuracy.</p>
+      <details><summary>Review standards</summary>
+        <p>Check scope against the <a style={{color:"#00e5ff"}} href="https://nccaa.org/handbooks/certification-exam/" target="_blank" rel="noreferrer">NCCAA exam outline</a>.
+        Use the <a style={{color:"#00e5ff"}} href="https://www.theaba.org/wp-content/uploads/2022/12/BASIC_Questions.pdf" target="_blank" rel="noreferrer">ABA sample</a> for style only.</p>
+        <p>Test an entry-level concept or decision. Provide needed findings and plausible alternatives. Confirm the key and explanation against the cited page. Replace questions about instructors, course logistics and reading assignments.</p>
+      </details>
       <div className={s.row}>
+        <button aria-pressed={available} onClick={() => {setAvailable(!available); setOffset(0);}}>Available in quizzes only</button>
         <input type="search" aria-label="Find question" placeholder="Search question text or ID" value={search}
           onChange={e => { setSearch(e.target.value); setOffset(0); }} />
         <select aria-label="Filter by topic" value={topic} onChange={e => { setTopic(e.target.value); setOffset(0); }}>
@@ -217,11 +241,12 @@ export function ReviewCenter({ filter, onChange }: { filter?: { topic: string };
         : !page.items.length ? <p>No matching questions.</p>
         : <>
           <p className={s.meta}>{offset + 1}–{offset + page.items.length} of {page.total}</p>
-          {page.items.map(item => <button key={item.id} className={s.item} onClick={() => setSelected(item.id)}>
+          {page.items.map(item => <button key={item.id} className={s.item} onClick={() => {setSelected(item.id); top.current?.scrollIntoView?.();}}>
             <span className={s.badge} data-state={item.review_state}>{label[item.review_state]}</span>
             <span className={s.meta}>{item.topic} · v{item.version} {item.status === "excluded" && " · Excluded"}
               {item.request && " · " + label[item.request]}</span>
             <strong>{item.stem}</strong>
+            {item.reasons?.[0] && <span className={s.meta}>{item.reasons[0]}</span>}
           </button>)}
         </>}
       <div className={s.row}>

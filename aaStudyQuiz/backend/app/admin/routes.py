@@ -134,7 +134,7 @@ async def review_coverage(db: AsyncSession = Depends(get_db), _admin: str = Depe
             func.count().label("total"),
             func.count().filter(eligible()).label("available"),
             func.count().filter(state.in_(["legacy", "pending"])).label("pending"),
-            func.count().filter(state == "passed").label("passed"),
+            func.count().filter(state.in_(["passed", "human"])).label("passed"),
             func.count().filter(state == "held").label("held"),
             func.count().filter(Question.status == "excluded").label("excluded"),
             func.count()

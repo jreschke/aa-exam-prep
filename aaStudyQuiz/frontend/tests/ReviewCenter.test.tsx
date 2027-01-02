@@ -4,7 +4,7 @@ import { api, type ReviewDetail } from "@/lib/apiClient";
 import { ReviewCenter } from "@/components/ReviewCenter";
 
 vi.mock("@/lib/apiClient", () => ({
-  api: { listCategories: vi.fn(), reviews: vi.fn(), reviewDetail: vi.fn(), reviewAction: vi.fn() },
+  api: { listCategories: vi.fn(), reviews: vi.fn(), reviewDetail: vi.fn(), reviewAction: vi.fn(), manualReview: vi.fn() },
 }));
 vi.mock("@/components/SourceReference", () => ({
   SourceReference: ({ citation }: { citation: { page: number } }) => <div>Page {citation.page}</div>,
@@ -68,4 +68,27 @@ it("requires confirmation before moving a topic", async () => {
   expect(api.reviewAction).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Change topic"));
   await waitFor(() => expect(api.reviewAction).toHaveBeenCalledWith("sample", 2, "categorize", "second"));
+});
+
+it("allows human edits without asking the worker", async () => {
+  vi.mocked(api.manualReview).mockResolvedValue({version:3,status:"confirmed"});
+  await openItem();
+  fireEvent.click(screen.getByText("Edit & verify"));
+  fireEvent.change(screen.getByLabelText(/Source text for/),{target:{value:"Corrected"}});
+  fireEvent.click(screen.getByLabelText("B"));
+  fireEvent.change(screen.getByLabelText("Verification or correction notes"),{target:{value:"Checked"}});
+  fireEvent.click(screen.getByText("Save as human verified"));
+  await waitFor(() => expect(api.manualReview).toHaveBeenCalledWith("sample",expect.objectContaining({
+    action:"human",version:2,source_text:"Corrected",correct:1,reason:"Checked",
+  })));
+  expect(api.reviewAction).not.toHaveBeenCalled();
+});
+
+it("requires a deletion reason and keeps scores by default",async () => {
+  await openItem();
+  fireEvent.click(screen.getByText("Delete question"));
+  expect(screen.getByText("Confirm deletion")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Reason for deletion"),{target:{value:"Duplicate"}});
+  fireEvent.click(screen.getByText("Confirm deletion"));
+  expect(api.manualReview).toHaveBeenCalledWith("sample",{action:"deleted",version:2,reason:"Duplicate",invalidate:false});
 });

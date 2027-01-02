@@ -44,6 +44,7 @@ ADMIN_ROUTES = [
     ("GET", "/admin/reviews"),
     ("GET", f"/admin/reviews/{SOME_ID}"),
     ("POST", f"/admin/reviews/{SOME_ID}"),
+    ("POST", f"/admin/reviews/{SOME_ID}/human"),
     ("GET", "/admin/disputes"),
     ("GET", "/admin/flagged-questions"),
     ("POST", f"/admin/questions/{SOME_ID}/hide"),

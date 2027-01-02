@@ -12,7 +12,7 @@ that traceability.
 
 from app.generation.primekg_lookup import PrimeKGFact
 
-MCQ_GENERATION_TEMPLATE_ID = "mcq-gen-v3"
+MCQ_GENERATION_TEMPLATE_ID = "mcq-gen-v4"
 
 _TEMPLATE = """\
 You are generating a single multiple-choice question for an Anesthesia \
@@ -27,6 +27,10 @@ Source material (category: {taxonomy_category}):
 ---
 {facts_block}
 Write one multiple-choice question following these rules exactly:
+Test entry-level CAA knowledge or reasoning in anesthesia practice. Prefer a concise,
+self-contained patient scenario when supported by the source. Ask for a decision,
+interpretation or relevant mechanism. Never test the course, presenter, reading list,
+slide sequence or learning objectives. Never refer to a missing image or "the source".
 1. The question must have exactly one best/correct answer.
 2. Write four options. All distractors must be plausible, similar in \
 length and structure to the correct answer, and must not be obviously \

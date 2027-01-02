@@ -45,3 +45,12 @@
 .quote mark { background: #264c47; color: #d3ffed }
 .event { border-top: 1px solid #28394d; padding-top: 12px }
 .event div { flex: 1 1 210px }
+.manual { padding: 16px; border: 1px solid #355367; border-radius: 12px; background: #0d1623; margin: 18px 0 }
+.manual label { display: block; margin: 14px 0 6px }
+.manual textarea { background: #080f19; color: #f2f8ff; font: inherit; width: 100%; box-sizing: border-box; display: block; border-radius: 8px; border: 1px solid #506077; padding: 10px; resize: vertical }
+.manual textarea:focus { outline: 2px solid #00e5ff }
+.manual fieldset { min-width: 0; border: 1px solid #364962; border-radius: 8px }
+.manual input { width: auto; accent-color: #00e5ff }
+.choice { display: grid; grid-template-columns: 52px 1fr; gap: 6px; margin: 8px 0 }
+.center button.danger { color: #ffabab; border-color: #974754 }
+.badge[data-state=human] { background: #094136; color: #9bfbe7 }

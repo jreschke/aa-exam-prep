@@ -158,7 +158,7 @@ function DisputeCard({ dispute, onResolved }: { dispute: OpenDispute; onResolved
   );
 }
 
-function FlaggedCard({ flagged, onChanged }: { flagged: FlaggedQuestion; onChanged: (q: ReviewQuestion) => void }) {
+function FlaggedCard({ flagged, onChanged, inspect }: { inspect?: (id: string) => void; flagged: FlaggedQuestion; onChanged: (q: ReviewQuestion) => void }) {
   const { question } = flagged;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -191,6 +191,7 @@ function FlaggedCard({ flagged, onChanged }: { flagged: FlaggedQuestion; onChang
       <p style={{ fontSize: 13 }}>
         You flagged: {flags} · <strong>{status}</strong>
       </p>
+      {inspect && <button style={buttonStyle(false)} onClick={() => inspect(question.id)}>Review and edit</button>}
       {question.hidden_by_admin && (
         <button
           disabled={saving}
@@ -223,7 +224,7 @@ function FlaggedCard({ flagged, onChanged }: { flagged: FlaggedQuestion; onChang
   );
 }
 
-export function AdminReview() {
+export function AdminReview({ inspect }: { inspect?: (id:string) => void } = {}) {
   const [disputes, setDisputes] = useState<OpenDispute[] | null>(null);
   const [flagged, setFlagged] = useState<FlaggedQuestion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -266,7 +267,7 @@ export function AdminReview() {
       {flagged.map((item) => (
         <FlaggedCard
           key={item.question.id}
-          flagged={item}
+          inspect={inspect} flagged={item}
           onChanged={(question) =>
             setFlagged((prev) => (prev ?? []).map((f) => (f.question.id === question.id ? { ...f, question } : f)))
           }
@@ -292,8 +293,7 @@ function Coverage({ inspect }: { inspect: (topic: string) => void }) {
       <summary style={{ cursor: "pointer" }}>
         Topic coverage · {sum("available")} of {sum("total")} available · {sum("pending")} awaiting review
       </summary>
-      <p>Pending includes existing questions still available with a warning. Passed means the automated
-        check found source support. Corrected and excluded counts can overlap review states.</p>
+      <p>Pending includes existing questions still available with a warning. Passed includes human verification and automated approvals. Corrected and excluded counts can overlap review states.</p>
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderSpacing: 10, textAlign: "right" }}>
           <thead><tr><th style={{ textAlign: "left" }}>Topic</th>
@@ -318,7 +318,7 @@ function Coverage({ inspect }: { inspect: (topic: string) => void }) {
 }
 
 export default function AdminPage() {
-  const [filter, setFilter] = useState<{ topic: string }>();
+  const [filter, setFilter] = useState<{ topic: string; id?: string }>();
   const [revision, setRevision] = useState(0);
   return (
     <RequireAuth>
@@ -326,7 +326,7 @@ export default function AdminPage() {
         <ReviewCenter filter={filter} onChange={() => setRevision(v => v + 1)} />
         <Coverage key={revision} inspect={topic => setFilter({ topic })} />
         <PresentationAccess />
-        <AdminReview />
+        <AdminReview key={revision} inspect={id => setFilter({topic:"", id})} />
       </AppShell>
     </RequireAuth>
   );
