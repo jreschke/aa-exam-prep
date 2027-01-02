@@ -41,9 +41,18 @@ review table to track current versions by topic. An automated pass preserves
 the AI warning and cannot establish that the source itself is accurate.
 
 From `aaStudyQuiz/backend`, preview with `python -m scripts.run_judge --limit 5`.
-Apply migration 015 and deploy answer history before running live batches. Before processing, check permission to send the question and
-cited passage to Anthropic and configure `ANTHROPIC_API_KEY` and a distinct
-`REVIEW_MODEL`. Both apply commands incur model costs.
+Apply migration 015 and deploy answer history before running live batches.
+Check permission to send each question and cited passage to the selected provider.
+Set `REVIEW_MODEL` to a model distinct from the generator and fixer. Keep keys
+in the worker environment or its private, ignored `.env` file.
+
+- For OpenRouter, set `REVIEW_PROVIDER=openrouter`, `OPENROUTER_API_KEY`
+  and a model ID such as `openai/gpt-4.1-mini`. The worker requires structured
+  output and zero data retention. It stops if the provider cannot comply.
+- For direct Anthropic review, set `REVIEW_PROVIDER=anthropic` and
+  `ANTHROPIC_API_KEY`. The separate repair script still requires this key.
+
+Both apply commands incur model costs.
 
 1. Run `python -m scripts.run_judge --limit 5 --apply` for one batch. Each
    decision commits separately. The batch stops after three holds or a model

@@ -54,7 +54,9 @@ class Settings(BaseSettings):
     # Comma-separated Supabase user ids allowed to use admin routes (app.auth.require_admin).
     admin_user_ids: str = ""
 
-    # Explicitly choose an independent Anthropic reviewer before running paid batches.
+    # Review credentials are local to the worker. Never fall back to another provider.
+    review_provider: Literal["anthropic", "openrouter"] = "anthropic"
+    openrouter_api_key: str = ""
     review_model: str = ""
     anthropic_api_key: str = ""
 
