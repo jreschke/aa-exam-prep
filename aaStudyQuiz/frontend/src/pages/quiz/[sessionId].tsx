@@ -1,6 +1,6 @@
 import { SourceReference } from "@/components/SourceReference";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 
 import { AppShell } from "@/components/AppShell";
@@ -8,7 +8,7 @@ import { RequireAuth } from "@/components/RequireAuth";
 import { DisputeForm } from "@/components/DisputeForm";
 import { RatingForm } from "@/components/RatingForm";
 import { api, type AnswerResult } from "@/lib/apiClient";
-import { updateQuizSession, useQuizSession } from "@/lib/session";
+import { setQuizSession, updateQuizSession, useQuizSession } from "@/lib/session";
 import { colors, fonts, radii } from "@/lib/theme";
 
 const cardStyle = {
@@ -70,23 +70,49 @@ function QuizTaking() {
   const sessionId = router.query.sessionId as string;
   const session = useQuizSession();
 
-  const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [result, setResult] = useState<AnswerResult | null>(null);
+  const [selectedOption, setSelectedOption] = useState<string | null>(session?.feedback?.selected ?? null);
+  const [result, setResult] = useState<AnswerResult | null>(session?.feedback?.result ?? null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDispute, setShowDispute] = useState(false);
 
-  // Session state is in-memory only (T059) - a refresh or a session id that
-  // doesn't match what's in memory means there's nothing to resume from.
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    if (!sessionId || session?.sessionId === sessionId) return;
+    let active = true;
+    let advanced: string | null;
+    try {
+      if (sessionStorage.getItem("activeQuiz") !== sessionId) {
+        setUnavailable(true);
+        return;
+      }
+      advanced = sessionStorage.getItem("advancedQuiz");
+    } catch { setUnavailable(true); return; }
+    api.resumeSession(sessionId).then(saved => {
+      if (!active) return;
+      const feedback = saved.feedback;
+      if (feedback && advanced !== sessionId + "/" + feedback.question.id) {
+        setSelectedOption(feedback.selected);
+        setResult(feedback.result);
+        setQuizSession({ ...saved, currentQuestion: feedback.question, sessionComplete: false,
+          answeredCount: saved.answeredCount - (feedback.result.skipped && !feedback.counted ? 0 : 1) });
+      } else setQuizSession({ ...saved, feedback: null });
+    }).catch(() => { if (active) setUnavailable(true); });
+    return () => { active = false; };
+  }, [sessionId, session?.sessionId]);
+
+  async function exitQuiz() {
+    await api.exitSession(sessionId).catch(() => undefined);
+    setQuizSession(null);
+    router.push("/categories");
+  }
+
   if (!session || session.sessionId !== sessionId) {
-    return (
-      <>
-        <p style={{ color: colors.textMuted }}>No active quiz session (it may have ended when the page was reloaded).</p>
-        <Link href="/categories" style={{ color: colors.cyan }}>
-          Start a new quiz
-        </Link>
-      </>
-    );
+    if (!unavailable) return <p role="status">Restoring quiz…</p>;
+    return <>
+      <p>Couldn’t restore this quiz. Saved answers are in Stats.</p>
+      <Link href="/categories" style={{ color: colors.cyan }}>Start a new quiz</Link>
+    </>;
   }
 
   const question = session.currentQuestion;
@@ -98,6 +124,7 @@ function QuizTaking() {
     try {
       const answerResult = await api.submitAnswer(sessionId, question.id, selectedOption);
       setResult(answerResult);
+      updateQuizSession({ feedback: { question, selected: selectedOption, result: answerResult } });
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -107,9 +134,11 @@ function QuizTaking() {
 
   function goToNext() {
     if (!result) return;
+    try { sessionStorage.setItem("advancedQuiz", sessionId + "/" + question!.id); } catch {}
     updateQuizSession({
+      feedback: null,
       currentQuestion: result.next_question,
-      answeredCount: session!.answeredCount + (result.skipped ? 0 : 1),
+      answeredCount: session!.answeredCount + (result.skipped && !session!.feedback?.counted ? 0 : 1),
       totalQuestions: result.total_questions ?? session!.totalQuestions,
       sessionComplete: result.session_complete,
     });
@@ -122,6 +151,8 @@ function QuizTaking() {
     return (
       <>
         <h1 style={{ fontFamily: fonts.heading, fontSize: 24 }}>Quiz complete</h1>
+        {session.notice && <p role="status">{session.notice}</p>}
+        <Link href="/stats" style={{ color: colors.cyan }}>Review answers in Stats</Link>
         <p style={{ color: colors.textMuted, marginBottom: 16 }}>
           You answered {session.answeredCount} of {session.totalQuestions} questions.
         </p>
@@ -138,6 +169,8 @@ function QuizTaking() {
 
   return (
     <div style={cardStyle}>
+      <button style={{ ...secondaryButtonStyle, float: "right", marginTop: 0 }} onClick={exitQuiz} disabled={submitting}>Exit quiz</button>
+      {session.notice && <p role="status">{session.notice}</p>}
       <p style={{ color: colors.textMuted, fontSize: 13 }}>
         Question {session.answeredCount + 1} of {session.totalQuestions}
       </p>
@@ -204,7 +237,7 @@ function QuizTaking() {
                   Dispute this item
                 </button>
               ) : (
-                <DisputeForm questionId={question.id} />
+                <DisputeForm attemptId={sessionId} questionId={question.id} />
               )}
             </>
           )}

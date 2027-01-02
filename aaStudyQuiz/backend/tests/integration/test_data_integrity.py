@@ -145,11 +145,11 @@ async def test_rejecting_an_accepted_dispute_keeps_the_audit_link(db_session):
 
 async def test_failed_correction_changes_nothing(db_session):
     question = await _question(db_session, status="warned")
-    dispute = await _dispute(db_session, question)
-    dispute_id, question_id = dispute.id, question.id
     question.citation = {"locator": "page 1"}  # no source_resource_id, so removing the chunk blows up
     await db_session.commit()
 
+    dispute = await _dispute(db_session, question)
+    dispute_id, question_id = dispute.id, question.id
     with pytest.raises(KeyError):
         await apply_pipeline_correction(
             db_session,

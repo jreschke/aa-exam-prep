@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { StudyHistory, exportAttempts } from "@/components/StudyHistory";
+import { setQuizSession } from "@/lib/session";
 import { AppShell } from "@/components/AppShell";
 import { RequireAuth } from "@/components/RequireAuth";
 import { api, type MasteryRecordResponse, type TaxonomyCategory } from "@/lib/apiClient";
@@ -74,6 +76,7 @@ function StatusPill({ status }: { status: string }) {
 
 function StatsView() {
   const { user } = useAuth();
+  const [reset, setReset] = useState(0);
   const [records, setRecords] = useState<MasteryRecordResponse[]>([]);
   const [categoryNames, setCategoryNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -112,10 +115,12 @@ function StatsView() {
 
   async function handleReset() {
     if (!user) return;
-    if (!window.confirm("Reset all mastery stats and quiz history? This can't be undone.")) return;
+    if (!window.confirm("Delete all saved answers, quiz history, active sessions and mastery stats? This can't be undone.")) return;
     try {
       await api.resetMastery(user.id);
       setRecords([]);
+      setQuizSession(null);
+      setReset(n => n + 1);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -124,8 +129,8 @@ function StatsView() {
   async function handleExport() {
     if (!user) return;
     try {
-      const quizAttempts = await api.listQuizAttempts(user.id, 10000);
-      downloadJson("my-study-stats.json", { mastery: records, quiz_attempts: quizAttempts });
+      const [quizAttempts, mastery] = await Promise.all([exportAttempts(user.id), api.getMastery(user.id)]);
+      downloadJson("my-study-stats.json", { mastery, quiz_attempts: quizAttempts });
     } catch (err) {
       setError((err as Error).message);
     }
@@ -140,10 +145,9 @@ function StatsView() {
 
   return (
     <>
-      <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", marginBottom: 20 }}>
+      <div style={{ alignItems: "center", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 20 }}>
         <h1 style={{ fontFamily: fonts.heading, fontSize: 24, margin: 0 }}>My stats</h1>
         <div style={{ display: "flex", gap: 8 }}>
-          {/* Always enabled: comprehensive quizzes create quiz history but no mastery records. */}
           <button onClick={handleExport} style={buttonStyle}>
             Export
           </button>
@@ -159,13 +163,15 @@ function StatsView() {
         </p>
       )}
 
+      {user && <StudyHistory key={user.id + reset} userId={user.id} />}
+      <h2>Topic progress</h2>
       {records.length === 0 ? (
-        <p style={{ color: colors.textMuted }}>No mastery history yet - complete a category quiz to build some.</p>
+        <p style={{ color: colors.textMuted }}>Answer a question to start tracking progress.</p>
       ) : (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 24 }}>
             <KpiCard label="Mastered" value={`${masteredCount}/${records.length}`} />
-            <KpiCard label="Avg accuracy" value={`${avgAccuracy}%`} color={avgAccuracy >= 70 ? colors.green : colors.red} />
+            <KpiCard label="Avg accuracy" value={totalAttempts ? `${avgAccuracy}%` : "Unscored"} color={avgAccuracy >= 70 ? colors.green : colors.red} />
             <KpiCard label="Total attempts" value={String(totalAttempts)} />
           </div>
 
@@ -178,7 +184,7 @@ function StatsView() {
                     <span style={{ fontWeight: 600 }}>{categoryNames[record.sub_category_id] ?? record.sub_category_id}</span>
                     <StatusPill status={record.mastery_status} />
                   </div>
-                  <AccuracyBar percent={pct} />
+                  {record.attempts ? <AccuracyBar percent={pct} /> : <span>Unscored</span>}
                   <div style={{ color: colors.textMuted, fontSize: 13, margin: "8px 0" }}>
                     {record.attempts} attempts · {record.correct_count} correct · {record.consecutive_full_passes} consecutive
                     full passes

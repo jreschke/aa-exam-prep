@@ -96,6 +96,7 @@ async def submit_dispute(
             user_id=user_id,
             claimed_error=body.claimed_error,
             user_source=body.user_source,
+            attempt_id=body.attempt_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

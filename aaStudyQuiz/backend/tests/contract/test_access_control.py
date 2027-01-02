@@ -147,17 +147,18 @@ def quiz(client, monkeypatch):
     app.dependency_overrides[get_redis] = lambda: redis
     question_id, other_question_id = uuid.uuid4(), uuid.uuid4()
     asyncio.run(
-        create_session(redis, "session-1", user_id=STUDENT_ID, mode="comprehensive", current_version=1, pass_order=[str(question_id)])
+        create_session(redis, "00000000-0000-4000-8000-000000000001", user_id=STUDENT_ID, mode="comprehensive", current_version=1, current={"id":str(question_id)}, pass_order=[str(question_id)])
     )
     monkeypatch.setattr(
-        "app.quiz.routes.get_question", AsyncMock(side_effect=lambda db, qid: _question(qid))
+        "app.quiz.service.get_question", AsyncMock(side_effect=lambda db, qid: _question(qid))
     )
+    monkeypatch.setattr("app.quiz.service.score_attempt",AsyncMock())
     record_attempt = AsyncMock()
-    monkeypatch.setattr("app.quiz.routes.record_attempt", record_attempt)
+    monkeypatch.setattr("app.quiz.service.save_answer", record_attempt)
 
     def answer(qid=question_id, user=STUDENT_ID):
         return client.post(
-            "/quiz/sessions/session-1/answers",
+            "/quiz/sessions/00000000-0000-4000-8000-000000000001/answers",
             headers=_token(user),
             json={"question_id": str(qid), "answer_option_id": "a"},
         )
@@ -170,7 +171,7 @@ def test_owner_can_answer_and_finish(quiz):
     assert response.status_code == 200
     assert response.json()["session_complete"] is True
     assert quiz.record_attempt.await_count == 1
-    assert quiz.record_attempt.await_args.kwargs["correct_count"] == 1
+    assert quiz.record_attempt.await_args.args[4] == 1
 
 
 def test_another_users_session_looks_like_it_does_not_exist(quiz):
@@ -178,9 +179,9 @@ def test_another_users_session_looks_like_it_does_not_exist(quiz):
     quiz.record_attempt.assert_not_awaited()
 
 
-def test_repeat_answer_is_refused_and_not_counted_twice(quiz):
+def test_repeat_answer_replays_and_is_not_counted_twice(quiz):
     assert quiz.answer().status_code == 200
-    assert quiz.answer().status_code == 409
+    assert quiz.answer().status_code == 200
     assert quiz.record_attempt.await_count == 1
 
 
@@ -197,13 +198,13 @@ def test_retry_works_after_a_database_failure(quiz, client):
     quiz.record_attempt.side_effect = [RuntimeError("database hiccup"), None]
     failing_client = TestClient(app, raise_server_exceptions=False)
     first = failing_client.post(
-        "/quiz/sessions/session-1/answers",
+        "/quiz/sessions/00000000-0000-4000-8000-000000000001/answers",
         headers=_token(STUDENT_ID),
         json={"question_id": _only_question_id(), "answer_option_id": "a"},
     )
     assert first.status_code == 500
     assert quiz.answer().status_code == 200
-    assert quiz.record_attempt.await_args.kwargs["correct_count"] == 1
+    assert quiz.record_attempt.await_args.args[4] == 1
 
 
 def _only_question_id() -> str:
@@ -214,7 +215,7 @@ def _only_question_id() -> str:
 async def _read_pass_order(redis) -> list[str]:
     from app.quiz.session_store import get_session
 
-    return (await get_session(redis, "session-1"))["pass_order"]
+    return (await get_session(redis, "00000000-0000-4000-8000-000000000001"))["pass_order"]
 
 
 @pytest.mark.parametrize("count", [-100, 0, 201])

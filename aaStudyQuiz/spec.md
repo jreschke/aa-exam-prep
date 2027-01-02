@@ -157,10 +157,18 @@ yet mastered, while still occasionally revisiting mastered material.
 - **FR-018**: System MUST track license/usage terms per ingested resource
   and MUST exclude any resource with unresolved licensing from generation
   until cleared; no PHI may be ingested.
-- **FR-019**: A short-term (session) memory session ends when the user exits
-  the app/program. Session state MUST NOT be assumed to persist across an
-  app exit and relaunch; a relaunch MUST start a new session with empty
-  short-term memory, independent of elapsed time.
+- **FR-019**: Refresh restores an authenticated learner’s current question,
+  option order and pending feedback in the same tab. A fresh tab starts
+  empty. Browser session restoration can reopen a tab with its marker.
+  Explicit exit and sign-out clear the marker. Server recovery state expires
+  after seven days without a save. Durable answers remain until reset.
+- **FR-019a**: Both modes retain the displayed revision, shuffled options,
+  selected choice, topic, server time and original outcome for each accepted
+  submission. A confirmed invalid version leaves both score counts and all
+  mastery calculations. Preserve its original result, reason and adjustment
+  time. An empty result is unscored. Pending reviews and edits alone do not
+  void answers. Pre-history summaries are preserved as originally recorded.
+  Users may export or reset their own entire history.
 
 ### Non-Functional Requirements
 - **NFR-001**: Citation resolution MUST be fast enough to display alongside
@@ -266,8 +274,7 @@ below.
   question pool with no incorrect answers (FR-014).
 - Mastered sub-category retention sampling: quarter rate by default, with a
   user-facing setting to exclude entirely instead (FR-015, FR-015a).
-- Short-term session expiry: ends on app/program exit, not time-based
-  (FR-019).
+- Session recovery follows FR-019.
 - Comprehensive quiz default distribution: even across all sub-categories,
   with mastery-based weighting layered on top and exam-blueprint weighting
   offered only as an optional, non-default mode (FR-009).

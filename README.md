@@ -28,7 +28,7 @@ yet.
   disputes are logged as versioned pipeline changes so the same error
   doesn't repeat
 - **Stats & recent activity** — per-category accuracy, mastery status, and
-  a history of completed quiz sessions
+  full answer history for new quizzes, including incomplete sessions
 - **Versioned source review** checks each new or revised question against its cited
   passage. Existing questions remain available with warnings during the gradual audit.
   Open disputes, held decisions and exclusions block quiz access.
@@ -41,8 +41,7 @@ review table to track current versions by topic. An automated pass preserves
 the AI warning and cannot establish that the source itself is accurate.
 
 From `aaStudyQuiz/backend`, preview with `python -m scripts.run_judge --limit 5`.
-Leave live processing off until answer history and invalid-score recalculation
-are deployed. Before processing, check permission to send the question and
+Apply migration 015 and deploy answer history before running live batches. Before processing, check permission to send the question and
 cited passage to Anthropic and configure `ANTHROPIC_API_KEY` and a distinct
 `REVIEW_MODEL`. Both apply commands incur model costs.
 
@@ -55,13 +54,27 @@ cited passage to Anthropic and configure `ANTHROPIC_API_KEY` and a distinct
 3. Repeat the judge batch to check revised versions. A missing or ambiguous
    source requires a source correction. A new version cannot reuse an old pass.
 
+## Answer history
+
+Apply migration 015 atomically before upgrading the API. PostgreSQL now stores
+active state, every accepted answer and mastery in one transaction. Redis is
+unnecessary for quiz requests. Sessions created before the upgrade require
+a fresh start. Older summary-only scores and mastery form the baseline.
+
+Stats shows the original choice and answer key in display order. Validated
+disputes and automatic findings of incorrect, contradictory or administrative
+content remove the affected revision from scoring. A wording edit, quality
+hold or pending dispute leaves past scores alone. Replay resets a streak on
+any valid miss. Only a nonempty perfect category pass advances it. Export and
+reset cover partial quizzes too. Reset removes temporary recovery state.
+
 ## Stack
 
 | | |
 |---|---|
 | Backend | FastAPI (Python 3.12), SQLAlchemy async, raw-SQL migrations |
 | Database | Postgres + pgvector (Supabase) |
-| Session store | PostgreSQL on Fly (migration 013), Redis by default for local development |
+| Session store | PostgreSQL for active state and durable answers (migrations 013–015) |
 | Auth | Supabase Auth (JWT) |
 | Generation / embeddings | Llama 3.1 8B + MedEmbed-large-v0.1, self-hosted via local Ollama (NVIDIA's `integrate.api.nvidia.com` is a supported swap-in backend, same interface) |
 | Knowledge graph | PrimeKG, local SQLite + FTS5 — supplementary fact grounding offered to the generator alongside the required source chunk |

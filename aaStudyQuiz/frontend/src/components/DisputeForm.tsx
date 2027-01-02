@@ -5,11 +5,12 @@ import { colors, fonts, radii } from "@/lib/theme";
 
 interface DisputeFormProps {
   questionId: string;
+  attemptId?: string;
   onSubmitted?: (dispute: DisputeResponse) => void;
 }
 
 /** T057 (FR-004): submit is disabled until both claimed_error and user_source are filled in. */
-export function DisputeForm({ questionId, onSubmitted }: DisputeFormProps) {
+export function DisputeForm({ questionId, attemptId, onSubmitted }: DisputeFormProps) {
   const [claimedError, setClaimedError] = useState("");
   const [userSource, setUserSource] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -25,7 +26,7 @@ export function DisputeForm({ questionId, onSubmitted }: DisputeFormProps) {
     setSubmitting(true);
     setError(null);
     try {
-      const dispute = await api.submitDispute(questionId, claimedError, userSource);
+      const dispute = await api.submitDispute(questionId, claimedError, userSource, attemptId);
       setSubmitted(dispute);
       onSubmitted?.(dispute);
     } catch (err) {

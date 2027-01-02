@@ -118,7 +118,32 @@ export type DisputeResolution =
     }
   | { outcome: "rejected"; resolution_notes: string };
 
+export interface HistoryAnswer {
+  question_id: string;
+  position: number;
+  version: number;
+  topic: string;
+  stem: string;
+  options: { id: string; text: string; is_correct: boolean }[];
+  explanation: string;
+  citation: Record<string, unknown>;
+  selected: string;
+  original_correct: boolean;
+  answered_at: string;
+  invalidated_at: string | null;
+  reason: string | null;
+}
+
+export interface HistoryAttempt extends Omit<QuizAttemptResponse, "completed_at"> {
+  completed_at: string | null;
+  answers: HistoryAnswer[];
+}
+
 export interface QuizAttemptResponse {
+  started_at?: string | null;
+  adjusted_at?: string | null;
+  original_total?: number | null;
+  original_correct?: number | null;
   id: string;
   mode: "category" | "comprehensive";
   category_ids: string[];
@@ -201,16 +226,25 @@ export const api = {
       body: JSON.stringify({ mode: "comprehensive", question_count: questionCount }),
     }),
 
+  resumeSession: (id: string) =>
+    request<import("./session").QuizSessionState>(`/quiz/sessions/${encodeURIComponent(id)}`),
+  exitSession: (id: string) =>
+    request<void>(`/quiz/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  history: (userId: string, offset = 0, limit = 10) =>
+    request<{ items: HistoryAttempt[]; more: boolean }>(
+      `/users/${userId}/quiz-attempts/history?offset=${offset}&limit=${limit}`
+    ),
+
   submitAnswer: (sessionId: string, questionId: string, answerOptionId: string) =>
     request<AnswerResult>(`/quiz/sessions/${sessionId}/answers`, {
       method: "POST",
       body: JSON.stringify({ question_id: questionId, answer_option_id: answerOptionId }),
     }),
 
-  submitDispute: (questionId: string, claimedError: string, userSource: string) =>
+  submitDispute: (questionId: string, claimedError: string, userSource: string, attemptId?: string) =>
     request<DisputeResponse>("/disputes", {
       method: "POST",
-      body: JSON.stringify({ question_id: questionId, claimed_error: claimedError, user_source: userSource }),
+      body: JSON.stringify({ question_id: questionId, claimed_error: claimedError, user_source: userSource, attempt_id: attemptId }),
     }),
 
   submitRating: (

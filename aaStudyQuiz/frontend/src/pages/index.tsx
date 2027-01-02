@@ -56,7 +56,7 @@ function ActionCard({ href, title, subtitle }: { href: string; title: string; su
 }
 
 function RecentActivityCard({ attempt, delta }: { attempt: QuizAttemptResponse; delta: number | null }) {
-  const pct = Math.round((attempt.correct_count / attempt.total_questions) * 100);
+  const pct = attempt.total_questions ? Math.round((attempt.correct_count / attempt.total_questions) * 100) : 0;
   const scoreColor = pct >= 70 ? colors.green : colors.red;
   const deltaLabel = delta === null ? null : delta === 0 ? "No change" : `${delta > 0 ? "↑" : "↓"} ${Math.abs(delta)}%`;
 
@@ -65,9 +65,11 @@ function RecentActivityCard({ attempt, delta }: { attempt: QuizAttemptResponse; 
       <div style={{ fontWeight: 600, marginBottom: 4 }}>{attempt.category_label}</div>
       <div style={{ color: colors.textMuted, fontSize: 13, marginBottom: 8 }}>{relativeDate(attempt.completed_at)}</div>
       <div style={{ alignItems: "baseline", display: "flex", gap: 8 }}>
-        <span style={{ color: scoreColor, fontFamily: fonts.heading, fontSize: 20, fontWeight: 700 }}>
-          {attempt.correct_count}/{attempt.total_questions}
+        <span style={{ color: attempt.total_questions ? scoreColor : colors.textMuted, fontFamily: fonts.heading, fontSize: 20, fontWeight: 700 }}>
+          {attempt.total_questions ? `${attempt.correct_count}/${attempt.total_questions}` : "Unscored"}
         </span>
+        {attempt.adjusted_at && <small>Adjusted</small>}
+        {!attempt.started_at && <small>Originally recorded</small>}
         {deltaLabel && <span style={{ color: colors.textMuted, fontSize: 13 }}>{deltaLabel}</span>}
       </div>
     </div>

@@ -1,16 +1,11 @@
-/**
- * T059 (FR-019): quiz session state lives ONLY in memory (a module-level
- * variable), never in localStorage/sessionStorage/cookies. A page refresh
- * or browser close loses it, matching "session ends when the user exits
- * the app" - there is deliberately no rehydration path, since the backend
- * has no GET /quiz/sessions/{id} endpoint to resume from either.
- */
 import { useSyncExternalStore } from "react";
 
-import type { QuizQuestion } from "./apiClient";
+import type { QuizQuestion, AnswerResult } from "./apiClient";
 
 export interface QuizSessionState {
   sessionId: string;
+  notice?: string;
+  feedback?: { counted?: boolean; question: QuizQuestion; selected: string; result: AnswerResult } | null;
   mode: string;
   totalQuestions: number;
   answeredCount: number;
@@ -26,6 +21,13 @@ function emit(): void {
 }
 
 export function setQuizSession(next: QuizSessionState | null): void {
+  try {
+    if (next) sessionStorage.setItem("activeQuiz", next.sessionId);
+    else {
+      sessionStorage.removeItem("activeQuiz");
+      sessionStorage.removeItem("advancedQuiz");
+    }
+  } catch { /* Private browsing can disable tab storage. */ }
   state = next;
   emit();
 }

@@ -43,6 +43,9 @@ function ComprehensiveStart() {
       setQuizSession({
         sessionId: session.session_id,
         mode: session.mode,
+        notice: session.total_questions < questionCount
+          ? `Only ${session.total_questions} of ${questionCount} questions were available with your current settings.`
+          : undefined,
         totalQuestions: session.total_questions,
         answeredCount: 0,
         currentQuestion: session.first_question,
@@ -75,7 +78,7 @@ function ComprehensiveStart() {
       </label>
       {error && (
         <p role="alert" style={{ color: colors.red }}>
-          {error}
+          {error.includes("All topics excluded") ? <>All topics are excluded. <a href={router.basePath + "/stats"}>Change retention in Stats</a> or choose a category.</> : error}
         </p>
       )}
       <button onClick={startQuiz} disabled={starting || questionCount < 1} style={primaryButtonStyle}>
