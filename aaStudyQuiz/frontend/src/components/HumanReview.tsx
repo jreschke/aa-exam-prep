@@ -2,12 +2,12 @@ import { useState } from "react";
 import { api, type ManualDecision, type ReviewDetail, type TaxonomyCategory } from "@/lib/apiClient";
 import s from "./ReviewCenter.module.css";
 
-export function HumanReview({ data, topics, saved, busy, lock }: {
-  data: ReviewDetail; topics: TaxonomyCategory[]; saved: (message: string) => void;
+export function HumanReview({ data, topics, saved, busy, lock, draftId }: {
+  draftId?: string; data: ReviewDetail; topics: TaxonomyCategory[]; saved: (message: string) => void;
   busy: boolean; lock: (busy: boolean) => void;
 }) {
-  const [mode, setMode] = useState<ManualDecision["action"]>();
-  const [reason, setReason] = useState("");
+  const [mode, setMode] = useState<ManualDecision["action"] | undefined>(draftId ? "human" : undefined);
+  const [reason, setReason] = useState(draftId ? "Replaced course content after reviewing the cited page." : "");
   const [stem, setStem] = useState(data.stem);
   const [topic, setTopic] = useState(data.topic_id);
   const [choices, setChoices] = useState(data.options.map(o => o.text));
@@ -30,6 +30,7 @@ export function HumanReview({ data, topics, saved, busy, lock }: {
   async function save() {
     if (!mode || busy) return;
     const body: ManualDecision = { action: mode, version: data.version, reason: reason.trim(), invalidate };
+    if (draftId) body.draft_id = draftId;
     if (editing) {
       if (new Set(choices.map(c => c.trim().toLowerCase())).size !== choices.length ||
         choices.some(c => !c.trim()) || !stem.trim() || !explanation.trim() || correct < 0 ||
@@ -40,14 +41,14 @@ export function HumanReview({ data, topics, saved, busy, lock }: {
       Object.assign(body, { stem, choices, correct, explanation, topic_id: topic });
       if (data.access && source !== original) body.source_text = source;
     }
-    const message = deleting ? "Delete this question from quizzes and archive its history?" : editing ?
+    const message = draftId ? "Approve this replacement with the displayed reference? The original will remain in version history." : deleting ? "Delete this question from quizzes and archive its history?" : editing ?
       "Confirm you checked the question, answer and evidence. Your decision supersedes the AI review." :
       "Flag this question and keep it out of new quizzes?";
     if (!window.confirm(message + (invalidate ? " This will also remove this revision from previous scores." : ""))) return;
     lock(true); setError("");
     try {
       const result = await api.manualReview(data.id, body);
-      saved(deleting ? "Question deleted. Its history is preserved." : editing ?
+      saved(draftId ? "Replacement approved." + (result.status === "excluded" ? " An exclusion still applies." : "") : deleting ? "Question deleted. Its history is preserved." : editing ?
         "Human verification saved." + (result.status === "excluded" ? " An independent exclusion still applies." : "") :
         "Flagged and hidden from new quizzes.");
     } catch (e) {
@@ -70,7 +71,7 @@ export function HumanReview({ data, topics, saved, busy, lock }: {
         <label>Question<textarea required maxLength={6000} rows={4} value={stem} onChange={e => setStem(e.target.value)} /></label>
         <fieldset><legend>Select the correct answer</legend>
           {choices.map((c,i) => <div key={i} className={s.choice}>
-            <label><input type="radio" name="correct" checked={correct === i} onChange={() => setCorrect(i)} /> {data.options[i].id.toUpperCase()}</label>
+            <label><input type="radio" name={draftId ?? "correct"} checked={correct === i} onChange={() => setCorrect(i)} /> {data.options[i].id.toUpperCase()}</label>
             <textarea aria-label={"Choice " + (i+1)} maxLength={3000} required rows={2} value={c}
               onChange={e => setChoices(choices.map((v,j) => i === j ? e.target.value : v))} />
           </div>)}
@@ -92,9 +93,9 @@ export function HumanReview({ data, topics, saved, busy, lock }: {
         onChange={e => setInvalidate(e.target.checked)} /> Version {data.version} was invalid. Remove it from past scores.</label>}
       {error && <p role="alert">{error}</p>}
       <div className={s.row}>
-        <button disabled={busy || !reason.trim()} className={deleting ? s.danger : s.primary}>
-          {editing ? "Save as human verified" : deleting ? "Confirm deletion" : "Save flag and hide"}</button>
-        <button type="button" disabled={busy} onClick={() => choose()}>Cancel</button>
+        <button disabled={busy || !reason.trim() || (!!draftId && data.disputed)} className={deleting ? s.danger : s.primary}>
+          {draftId ? "Approve replacement" : editing ? "Save as human verified" : deleting ? "Confirm deletion" : "Save flag and hide"}</button>
+        {!draftId && <button type="button" disabled={busy} onClick={() => choose()}>Cancel</button>}
       </div>
     </form>}
   </div>;

@@ -5,7 +5,7 @@ import { SourceReference } from "./SourceReference";
 import s from "./ReviewCenter.module.css";
 
 const label: Record<string, string> = {
-  human: "Human verified", deleted: "Deleted", flagged: "My flags", flag: "Flagged",
+  drafts: "Replacement drafts", human: "Human verified", deleted: "Deleted", flagged: "My flags", flag: "Flagged",
   replace: "Consider replacing", rewrite: "Rewrite", check: "Check wording", routine: "Other screened",
   held: "Held", passed: "Passed", pending: "Awaiting review", legacy: "Awaiting audit",
   all: "All questions", requests: "Requests", queued: "Queued on Mac", running: "Running",
@@ -95,6 +95,17 @@ function Inspector({ id, topics, close, onChange }: {
         <span className={s.meta}>Version {v.version} {current ? "· Current" : "· Historical"}</span>
         {v.quality_score && <span>Quality {v.quality_score}/5</span>}
       </div>
+      {current && data.draft && <>
+        <h3>Proposed replacement · Unpublished</h3>
+        <p>Review the new question and source below. Approval replaces version {data.version} in future quizzes.</p>
+        <SourceReference key={"ref-"+data.draft.id} citation={data.draft.citation} warned={false} />
+        {!data.draft.ready ? <p role="alert">Approval requires presentation access and a matching source page. Check access and refresh.</p> :
+          <HumanReview key={data.draft.id} draftId={data.draft.id} data={{...data, ...data.draft, id:data.id, notes:[]}}
+            busy={busy} lock={setBusy} topics={topics} saved={message => {
+              setVersion(undefined); setNotice(message); setData(undefined); refresh(); onChange();
+            }} />}
+        <h3>Original question · Version {data.version}</h3>
+      </>}
       {r.reasoning && <div className={s.reason}>
         <strong>{v.decision === "held" ? "Why it was held" : "Review finding"}</strong>
         <p>{r.reasoning}</p>
@@ -215,7 +226,7 @@ export function ReviewCenter({ filter, onChange }: { filter?: { topic: string; i
     <h1>Question Review Center</h1>
     {selected ? <Inspector id={selected} topics={topics} onChange={onChange} close={() => setSelected("")} /> : <>
       <div className={s.row}>
-        {["flagged","replace","rewrite","check","routine","human","deleted","held","pending","passed","requests","all"].map(key =>
+        {["drafts","flagged","replace","rewrite","check","routine","human","deleted","held","pending","passed","requests","all"].map(key =>
           <button key={key} aria-pressed={state === key} onClick={() => { setState(key); setOffset(0); if (["flagged","deleted","held"].includes(key)) setAvailable(false); }}>{label[key]}</button>)}
       </div>
       <p className={s.meta}>Exam fit suggestions screen for course content, repeated stems and writing problems. They do not establish clinical accuracy.</p>
@@ -245,7 +256,8 @@ export function ReviewCenter({ filter, onChange }: { filter?: { topic: string; i
             <span className={s.badge} data-state={item.review_state}>{label[item.review_state]}</span>
             <span className={s.meta}>{item.topic} · v{item.version} {item.status === "excluded" && " · Excluded"}
               {item.request && " · " + label[item.request]}</span>
-            <strong>{item.stem}</strong>
+            <strong>{state === "drafts" ? item.draft_stem : item.stem}</strong>
+            {item.draft_stem && <span className={s.meta}>{state === "drafts" ? "Replaces · " + item.stem : "Replacement draft available"}</span>}
             {item.reasons?.[0] && <span className={s.meta}>{item.reasons[0]}</span>}
           </button>)}
         </>}
