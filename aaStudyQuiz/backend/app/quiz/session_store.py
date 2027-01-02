@@ -1,6 +1,6 @@
 """
 Short-term (session) memory store (Constitution IX / FR-012, FR-019).
-Session data lives in Redis, keyed by a session id issued client-side at
+Session data lives in the configured session store, keyed by a session id issued client-side at
 app launch. There is NO time-based TTL by design - FR-019 says a session
 ends when the user exits the app, not after N minutes idle. The client
 simply stops sending that session id after exit and never reuses it, so

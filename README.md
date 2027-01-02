@@ -40,7 +40,7 @@ yet.
 |---|---|
 | Backend | FastAPI (Python 3.12), SQLAlchemy async, raw-SQL migrations |
 | Database | Postgres + pgvector (Supabase) |
-| Session store | Redis (Upstash) |
+| Session store | PostgreSQL on Fly (migration 013), Redis by default for local development |
 | Auth | Supabase Auth (JWT) |
 | Generation / embeddings | Llama 3.1 8B + MedEmbed-large-v0.1, self-hosted via local Ollama (NVIDIA's `integrate.api.nvidia.com` is a supported swap-in backend, same interface) |
 | Knowledge graph | PrimeKG, local SQLite + FTS5 — supplementary fact grounding offered to the generator alongside the required source chunk |
