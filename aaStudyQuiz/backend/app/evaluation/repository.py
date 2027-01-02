@@ -32,6 +32,7 @@ async def create_evaluation(
 
     evaluation = QuestionEvaluation(
         question_id=question_id,
+        question_version=question.version,
         source=source,
         user_id=user_id,
         model_name=model_name,

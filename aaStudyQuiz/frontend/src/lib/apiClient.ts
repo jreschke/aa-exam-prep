@@ -52,7 +52,9 @@ export interface QuizSessionResponse {
 }
 
 export interface AnswerResult {
-  is_correct: boolean;
+  skipped?: boolean;
+  total_questions?: number;
+  is_correct: boolean | null;
   correct_option_id: string;
   explanation: string;
   citation: Record<string, unknown>;
@@ -136,7 +138,19 @@ export interface MasteryRecordResponse {
   retention_preference: "reduced_rate" | "excluded";
 }
 
+export interface ReviewCoverage {
+  topic: string;
+  total: number;
+  available: number;
+  pending: number;
+  passed: number;
+  held: number;
+  corrected: number;
+  excluded: number;
+}
+
 export const api = {
+  reviewCoverage: () => request<ReviewCoverage[]>("/admin/review-coverage"),
   presentationUsers: () => request<string[]>("/admin/presentation-access"),
   setPresentationAccess: (id: string, approved: boolean) =>
     request("/admin/presentation-access/" + encodeURIComponent(id), {

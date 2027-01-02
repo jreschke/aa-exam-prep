@@ -2,12 +2,13 @@
 Question repair via Claude Sonnet 5 - takes a judge-flagged question plus
 the judge's own critique and produces a corrected version, grounded in the
 same source material as the original (not the judge's summary of it, to
-avoid compounding paraphrase drift). Same model/vendor as the judge
-(independent of the local generator), same structured-outputs approach as
+avoid compounding paraphrase drift). Uses a separate model with the same structured-outputs approach as
 judge.py to avoid relying on a prompt-only "respond with ONLY JSON"
 instruction.
 """
+
 import json
+import uuid
 from dataclasses import dataclass
 
 from anthropic import Anthropic
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.evaluation.prompt_templates import MCQ_FIX_TEMPLATE_ID, render_fix_prompt
-from app.models.orm import ResourceChunk
+from app.models.orm import ResourceChunk, SourceResource
 
 FIX_MODEL = "claude-sonnet-5"
 
@@ -71,30 +72,38 @@ def _review_notes(evaluation) -> str:
 
 
 async def _find_source_text(db: AsyncSession, citation: dict) -> str | None:
-    source_resource_id = citation.get("source_resource_id")
-    locator = citation.get("locator")
-    if not source_resource_id:
+    try:
+        resource_id = uuid.UUID(str(citation.get("source_resource_id")))
+    except (AttributeError, ValueError):
         return None
-
-    # Exact match only. Rewriting a medical question from some other page of the
-    # document would ground it in the wrong text, so no match means no fix.
-    exact = await db.execute(
-        select(ResourceChunk).where(
-            ResourceChunk.source_resource_id == source_resource_id,
+    locator = citation.get("locator")
+    if not isinstance(locator, str) or not locator.strip():
+        return None
+    stmt = (
+        select(ResourceChunk.chunk_text)
+        .join(SourceResource)
+        .where(
+            ResourceChunk.source_resource_id == resource_id,
             ResourceChunk.locator == locator,
+            SourceResource.is_active.is_(True),
+            SourceResource.license_status == "cleared",
         )
+        .limit(2)
     )
-    chunk = exact.scalars().first()
-    return chunk.chunk_text if chunk else None
+    matches = (await db.scalars(stmt)).all()
+    return matches[0] if len(matches) == 1 and matches[0].strip() else None
 
 
-async def fix_question(db: AsyncSession, question, evaluation, taxonomy_category_name: str) -> FixResult | None:
+async def fix_question(
+    db: AsyncSession, question, evaluation, taxonomy_category_name: str
+) -> FixResult | None:
     """Returns None if no source material could be found to ground the fix in."""
     source_text = await _find_source_text(db, question.citation)
+    await db.commit()
     if source_text is None:
         return None
 
-    client = Anthropic(api_key=settings.anthropic_api_key)
+    client = Anthropic(api_key=settings.anthropic_api_key, timeout=60, max_retries=2)
     prompt = render_fix_prompt(
         stem=question.stem,
         options=question.options,

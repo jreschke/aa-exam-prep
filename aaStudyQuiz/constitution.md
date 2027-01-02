@@ -56,7 +56,13 @@ Rationale: The stated goal of the product is to let users validate the
 correct answer against source material — this is a hard requirement, not a
 nice-to-have.
 
-### III. Clinical & Factual Accuracy via Warned Release and User-Sourced Correction
+### III. Source review, warnings and corrections
+The existing bank remains available with warnings during gradual review, subject
+to exclusions and disputes. New and revised questions MUST pass an independent
+automated check against one active, cleared passage before release. A pass
+does not confer confirmation or establish clinical accuracy. Open disputes,
+unresolved reviews and withdrawals block release. A corrected version MUST
+receive its own review, without human sign-off.
 Generated content involving clinical facts, drug dosages, physiology,
 pharmacology, or procedural detail MAY ship without prior SME gating, but
 every such item MUST carry a visible "AI-generated — verify against the

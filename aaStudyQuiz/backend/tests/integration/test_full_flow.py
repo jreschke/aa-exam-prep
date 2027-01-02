@@ -40,7 +40,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.asyncio
-async def test_ingest_generate_quiz_dispute_resolve_flow(db_session, redis_client):
+async def test_ingest_generate_quiz_dispute_resolve_flow(db_session, redis_client, approve_revision):
     user_id = str(uuid.uuid4())
 
     # 1. Ingest: a resource must be license-cleared and activated before
@@ -73,6 +73,8 @@ async def test_ingest_generate_quiz_dispute_resolve_flow(db_session, redis_clien
     question = await persist_candidate(db_session, candidate)
     assert question.status == "warned"
 
+    assert not await get_question_ids_by_category(db_session, [category.id])
+    await approve_revision(question)
     # Promote to confirmed so we can later observe the dispute reverting it (FR-005).
     question.status = "confirmed"
     await db_session.commit()

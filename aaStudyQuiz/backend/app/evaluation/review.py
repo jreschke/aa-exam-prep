@@ -1,0 +1,98 @@
+"""Review one immutable revision. Never hold a database transaction across an API call."""
+
+import hashlib
+
+from sqlalchemy import select
+
+from app.evaluation.fixer import _find_source_text
+from app.evaluation.judge import judge_question, reviewer_model
+from app.evaluation.prompt_templates import MCQ_JUDGE_TEMPLATE_ID
+from app.models.orm import Question, QuestionEvaluation
+
+
+def digest(passage):
+    return hashlib.sha256(passage.encode()).hexdigest() if passage else None
+
+
+def valid_choices(options):
+    return (
+        isinstance(options, list)
+        and len(options) == 4
+        and all(
+            isinstance(o, dict)
+            and isinstance(o.get("is_correct"), bool)
+            and all(isinstance(o.get(k), str) and o[k].strip() for k in ("id", "text"))
+            for o in options
+        )
+        and sum(o["is_correct"] for o in options) == 1
+        and all(len({o[k].strip().casefold() for o in options}) == 4 for k in ("id", "text"))
+    )
+
+
+async def review_one(db, qid, version):
+    question = await db.get(Question, qid, populate_existing=True)
+    if (
+        not question
+        or question.version != version
+        or question.review_state not in ("legacy", "pending")
+    ):
+        await db.commit()
+        return "stale"
+    passage = await _find_source_text(db, question.citation)
+    await db.commit()
+    fields = dict(
+        model_name="source-check",
+        source_support="missing",
+        reasoning="Expected exactly one active cleared passage.",
+    )
+    passed = False
+    if passage and valid_choices(question.options):
+        model = reviewer_model(question.generation_metadata)
+        verdict = judge_question(question, passage, model)
+        passed = verdict.passes(passage)
+        fields = verdict.model_dump(exclude={"evidence"})
+        fields["model_name"] = model
+        if verdict.source_support == "supported" and not (
+            verdict.evidence.strip() and verdict.evidence in passage
+        ):
+            fields.update(
+                source_support="insufficient",
+                reasoning="No matching evidence in the cited passage.",
+            )
+    elif passage:
+        fields.update(
+            source_support="invalid",
+            reasoning="Invalid options or answer key.",
+            has_incorrect_answer=True,
+        )
+
+    current = await db.scalar(
+        select(Question)
+        .where(
+            Question.id == qid,
+            Question.version == version,
+            Question.review_state.in_(["legacy", "pending"]),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if current is None or await _find_source_text(db, current.citation) != passage:
+        await db.rollback()
+        return "stale"
+
+    decision = "passed" if passed else "held"
+    db.add(
+        QuestionEvaluation(
+            question_id=qid,
+            question_version=version,
+            source="model",
+            prompt_template_id=MCQ_JUDGE_TEMPLATE_ID,
+            passage_hash=digest(passage),
+            decision=decision,
+            **fields,
+        )
+    )
+    await db.flush()
+    current.review_state = decision
+    await db.commit()
+    return decision

@@ -35,6 +35,7 @@ services:
       - ./migrations/011_quiz_attempt.sql:/docker-entrypoint-initdb.d/011_quiz_attempt.sql:ro
       - ./migrations/012_presentation_access.sql:/docker-entrypoint-initdb.d/012_presentation_access.sql:ro
       - ./migrations/013_quiz_session.sql:/docker-entrypoint-initdb.d/013_quiz_session.sql:ro
+      - ./migrations/014_question_review.sql:/docker-entrypoint-initdb.d/014_question_review.sql:ro
 
   test-redis:
     image: redis:7-alpine

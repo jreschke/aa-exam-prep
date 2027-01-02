@@ -5,6 +5,7 @@ Shared fixtures for tests that need a live Postgres (Supabase) or Redis
 (or REDIS_URL) so they skip cleanly in environments without live infra,
 like this sandbox.
 """
+
 import os
 
 import pytest_asyncio
@@ -57,3 +58,28 @@ async def redis_client():
     client = redis.from_url(redis_url, decode_responses=True)
     yield client
     await client.aclose()
+
+
+@pytest_asyncio.fixture
+async def approve_revision(db_session):
+    from app.models.orm import QuestionEvaluation
+
+    async def approve(question):
+        db_session.add(
+            QuestionEvaluation(
+                question_id=question.id,
+                question_version=question.version,
+                source="model",
+                model_name="fixture",
+                prompt_template_id="fixture",
+                reasoning="Fixture pass",
+                source_support="supported",
+                passage_hash="fixture",
+                decision="passed",
+            )
+        )
+        await db_session.flush()
+        question.review_state = "passed"
+        await db_session.commit()
+
+    return approve

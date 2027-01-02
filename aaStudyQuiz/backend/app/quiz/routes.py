@@ -16,6 +16,7 @@ it samples a subset of each category's pool (sampler_comprehensive), not
 the full pool, so "a full pass" isn't a coherent event there; it only
 consumes mastery data, category mode is what produces it.
 """
+
 import random
 import uuid
 
@@ -75,7 +76,9 @@ class AnswerSubmit(BaseModel):
 class AnswerOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    is_correct: bool
+    skipped: bool = False
+    total_questions: int
+    is_correct: bool | None
     correct_option_id: str
     explanation: str
     citation: dict
@@ -100,6 +103,22 @@ def _to_question_out(question) -> QuestionOut:
     )
 
 
+def _withdraw(order, reserves, qid):
+    # Keep the original category membership so a partial pass cannot award mastery.
+    order.remove(qid)
+    if reserves:
+        order.append(reserves.pop())
+
+
+async def _next_available(db, order, served, reserves):
+    while (qid := next_unserved_question(order, served)) is not None:
+        row = await get_question(db, uuid.UUID(qid))
+        if row is not None:
+            return row
+        _withdraw(order, reserves, qid)
+    return None
+
+
 @router.post("/sessions", response_model=SessionOut, status_code=201)
 async def start_session(
     body: SessionCreate,
@@ -108,6 +127,7 @@ async def start_session(
     user_id: str = Depends(get_current_user_id),
 ):
     question_categories: dict[str, str] = {}
+    reserves = []
 
     if body.mode == "category":
         if not body.category_ids:
@@ -120,14 +140,19 @@ async def start_session(
         all_categories = await list_categories(db)
         sub_categories = [c for c in all_categories if c.parent_id is not None]
         if not sub_categories:
-            raise HTTPException(status_code=409, detail="no sub-categories seeded - run scripts/seed_taxonomy.py")
+            raise HTTPException(
+                status_code=409, detail="no sub-categories seeded - run scripts/seed_taxonomy.py"
+            )
 
         ids_by_category = await get_question_ids_by_category(db)
         pools = {str(c.id): ids_by_category.get(str(c.id), []) for c in sub_categories}
 
         mastery_records = await list_for_user(db, user_id)
         mastery_by_category = {
-            str(r.sub_category_id): {"mastery_status": r.mastery_status, "retention_preference": r.retention_preference}
+            str(r.sub_category_id): {
+                "mastery_status": r.mastery_status,
+                "retention_preference": r.retention_preference,
+            }
             for r in mastery_records
         }
 
@@ -136,11 +161,24 @@ async def start_session(
         )
         pass_order = select_comprehensive_pool(distribution, pools, total_count=body.question_count)
 
+        chosen = set(pass_order)
+        reserves = [
+            qid
+            for cid, pool in pools.items()
+            if distribution.get(cid, 0) > 0
+            for qid in pool
+            if qid not in chosen
+        ]
+        random.shuffle(reserves)
+
     else:
         raise HTTPException(status_code=422, detail=f"unknown mode '{body.mode}'")
 
-    if not pass_order:
-        raise HTTPException(status_code=409, detail="no questions available for the requested scope")
+    first_question = await _next_available(db, pass_order, [], reserves)
+    if first_question is None:
+        raise HTTPException(
+            status_code=409, detail="no questions available for the requested scope"
+        )
 
     session_id = str(uuid.uuid4())
     await create_session(
@@ -149,10 +187,11 @@ async def start_session(
         user_id=user_id,
         mode=body.mode,
         pass_order=pass_order,
+        current_version=first_question.version,
+        reserves=reserves,
         question_categories=question_categories,
     )
 
-    first_question = await get_question(db, uuid.UUID(pass_order[0]))
     return SessionOut(
         session_id=session_id,
         mode=body.mode,
@@ -171,7 +210,9 @@ async def submit_answer(
 ):
     state = await get_session(redis_client, session_id)
     if state is None or state["user_id"] != user_id:
-        raise HTTPException(status_code=404, detail="no active session with that id (may have expired on app exit)")
+        raise HTTPException(
+            status_code=404, detail="no active session with that id (may have expired on app exit)"
+        )
 
     question_id = str(body.question_id)
     if question_id not in state["pass_order"]:
@@ -179,46 +220,59 @@ async def submit_answer(
     # shortcut: two simultaneous submits of one question can both pass this check.
     # The quiz page disables its button while submitting, so only a hand-made client can do it.
     if question_id in state["questions_served"]:
-        raise HTTPException(status_code=409, detail="that question was already answered in this session")
+        raise HTTPException(
+            status_code=409, detail="that question was already answered in this session"
+        )
 
+    if question_id != next_unserved_question(state["pass_order"], state["questions_served"]):
+        raise HTTPException(status_code=409, detail="Answer the current question first")
     question = await get_question(db, body.question_id)
-    if question is None:
-        raise HTTPException(status_code=404, detail=f"no question with id {question_id}")
+    reserves = state.setdefault("reserves", [])
+    skipped = question is None or question.version != state.get("current_version")
+    if skipped:
+        _withdraw(state["pass_order"], reserves, question_id)
+    else:
+        try:
+            result = evaluate_answer(question, body.answer_option_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    try:
-        result = evaluate_answer(question, body.answer_option_id)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        citation = await citation_for(db, result.citation, user_id, question.id)
+        add_answer(state, question_id, body.answer_option_id, is_correct=result.is_correct)
 
-    citation = await citation_for(db, result.citation, user_id, question.id)
-    add_answer(state, question_id, body.answer_option_id, is_correct=result.is_correct)
+        if state["mode"] == "category":
+            sub_category_id = state["question_categories"].get(question_id)
+            if sub_category_id is not None and full_pass_complete_for_category(
+                state["question_categories"], sub_category_id, state["questions_served"]
+            ):
+                pool_size = sum(
+                    1 for cat in state["question_categories"].values() if cat == sub_category_id
+                )
+                perfect = pass_was_perfect_for_category(
+                    state["question_categories"], sub_category_id, state["answers"]
+                )
+                correct_in_pass = correct_count_for_category(
+                    state["question_categories"], sub_category_id, state["answers"]
+                )
+                await record_pass_result(
+                    db,
+                    user_id=user_id,
+                    sub_category_id=uuid.UUID(sub_category_id),
+                    pass_was_perfect=perfect,
+                    questions_in_pass=pool_size,
+                    correct_in_pass=correct_in_pass,
+                )
 
-    if state["mode"] == "category":
-        sub_category_id = state["question_categories"].get(question_id)
-        if sub_category_id is not None and full_pass_complete_for_category(
-            state["question_categories"], sub_category_id, state["questions_served"]
-        ):
-            pool_size = sum(1 for cat in state["question_categories"].values() if cat == sub_category_id)
-            perfect = pass_was_perfect_for_category(state["question_categories"], sub_category_id, state["answers"])
-            correct_in_pass = correct_count_for_category(state["question_categories"], sub_category_id, state["answers"])
-            await record_pass_result(
-                db,
-                user_id=user_id,
-                sub_category_id=uuid.UUID(sub_category_id),
-                pass_was_perfect=perfect,
-                questions_in_pass=pool_size,
-                correct_in_pass=correct_in_pass,
-            )
+        state["answers"][-1]["version"] = question.version
 
-    next_id = next_unserved_question(state["pass_order"], state["questions_served"])
-    next_question_out = None
-    if next_id is not None:
-        next_question_row = await get_question(db, uuid.UUID(next_id))
-        if next_question_row is not None:
-            next_question_out = _to_question_out(next_question_row)
-
-    if next_id is None:
-        category_ids = sorted(set(state["question_categories"].values())) if state["mode"] == "category" else []
+    following = await _next_available(db, state["pass_order"], state["questions_served"], reserves)
+    state["current_version"] = following.version if following else None
+    if following is None and state["answers"]:
+        category_ids = (
+            sorted(set(state["question_categories"].values()))
+            if state["mode"] == "category"
+            else []
+        )
         names_by_id: dict[str, str] = {}
         if category_ids:
             names_by_id = {str(c.id): c.name for c in await list_categories(db)}
@@ -236,11 +290,13 @@ async def submit_answer(
     await save_session(redis_client, state)
 
     return AnswerOut(
-        is_correct=result.is_correct,
-        correct_option_id=result.correct_option_id,
-        explanation=result.explanation,
-        citation=citation,
-        status=result.status,
-        next_question=next_question_out,
-        session_complete=(next_id is None),
+        skipped=skipped,
+        total_questions=len(state["pass_order"]),
+        is_correct=None if skipped else result.is_correct,
+        correct_option_id="" if skipped else result.correct_option_id,
+        explanation="" if skipped else result.explanation,
+        citation={} if skipped else citation,
+        status="withdrawn" if skipped else result.status,
+        next_question=_to_question_out(following) if following else None,
+        session_complete=following is None,
     )

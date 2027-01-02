@@ -1,73 +1,71 @@
-"""
-One-off: runs the LLM judge (Claude Sonnet 5, app/evaluation/judge.py)
-against persisted questions that don't have a 'model'-source evaluation
-yet, and persists each verdict via the same create_evaluation repository
-function the /questions/{id}/ratings endpoint uses.
+"""Preview a balanced batch locally. --apply runs paid checks and stores versioned decisions."""
 
-USAGE:
-    python -m scripts.run_judge --limit 5
-"""
 import argparse
 import asyncio
+from collections import Counter
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.db import get_db
-from app.evaluation.judge import judge_question
-from app.evaluation.repository import create_evaluation
-from app.models.orm import Question, QuestionEvaluation
+from app.config import settings
+from app.db import _session_maker
+from app.evaluation.review import review_one
+from app.models.orm import Question
 
 
-async def run(limit: int | None) -> None:
-    db_gen = get_db()
-    db = await anext(db_gen)
-
-    already_judged = select(QuestionEvaluation.question_id).where(QuestionEvaluation.source == "model")
-    stmt = select(Question).where(Question.id.not_in(already_judged))
-    if limit:
-        stmt = stmt.limit(limit)
-    result = await db.execute(stmt)
-    questions = result.scalars().all()
-    print(f"Judging {len(questions)} question(s)...")
-
-    judged = 0
-    for question in questions:
-        try:
-            verdict = judge_question(
-                stem=question.stem,
-                options=question.options,
-                explanation=question.explanation,
-                citation_locator=question.citation.get("locator", ""),
-            )
-        except Exception as exc:  # malformed judge JSON, API error, etc. - skip and keep going
-            print(f"  skipped {question.id}: {exc}")
-            continue
-
-        await create_evaluation(
-            db,
-            question_id=question.id,
-            source="model",
-            model_name=verdict.model,
-            prompt_template_id=verdict.prompt_template_id,
-            is_administrative=verdict.is_administrative,
-            has_incorrect_answer=verdict.has_incorrect_answer,
-            too_easy=verdict.too_easy,
-            poorly_written=verdict.poorly_written,
-            quality_score=verdict.quality_score,
-            reasoning=verdict.reasoning,
+async def batch(db, limit):
+    # Count completed work as well so small successive batches rotate across topics.
+    topic = Question.taxonomy_category_id
+    waiting = Question.review_state.in_(["legacy", "pending"])
+    ranked = select(
+        Question.id,
+        Question.version,
+        topic,
+        waiting.label("waiting"),
+        func.row_number()
+        .over(
+            partition_by=topic,
+            order_by=(
+                waiting,
+                Question.review_state == "legacy",
+                Question.status == "excluded",
+                Question.id,
+            ),
         )
-        judged += 1
-        print(f"  {judged}/{len(questions)} judged (question {question.id}, score={verdict.quality_score})")
+        .label("rank"),
+    ).subquery()
+    return (
+        await db.execute(
+            select(ranked.c.id, ranked.c.version)
+            .where(ranked.c.waiting)
+            .order_by(ranked.c.rank, ranked.c.taxonomy_category_id)
+            .limit(limit)
+        )
+    ).all()
 
-    print(f"done - {judged}/{len(questions)} judged")
 
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=None)
-    args = parser.parse_args()
-    asyncio.run(run(args.limit))
+async def run(limit, apply=False):
+    async with _session_maker() as db:
+        rows = await batch(db, limit)
+        await db.commit()
+        if not apply:
+            print(f"Preview only: {len(rows)} revisions queued. No API calls or writes.")
+            return
+        if not settings.review_model or not settings.anthropic_api_key:
+            raise ValueError("Configure REVIEW_MODEL and ANTHROPIC_API_KEY before applying")
+        counts = Counter()
+        for qid, version in rows:
+            # SDK retries transient errors. Stop on exhaustion or malformed output.
+            outcome = await review_one(db, qid, version)
+            counts[outcome] += 1
+            print(dict(counts), flush=True)
+            if counts["held"] >= 3:
+                print("Batch paused after three holds. Check topic coverage before continuing.")
+                break
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--limit", type=int, choices=range(1, 26), default=5)
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    asyncio.run(run(args.limit, args.apply))

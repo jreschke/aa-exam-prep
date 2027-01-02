@@ -92,14 +92,18 @@ yet mastered, while still occasionally revisiting mastered material.
 - **FR-002**: Each question MUST store a citation identifying source
   document/deck name, slide/page/section locator, and, where derived from
   PrimeKG, the relevant node/edge identifiers.
-- **FR-003**: Each question MUST have a status of `warned` or `confirmed`;
-  new AI-generated items default to `warned` and display a visible
+- **FR-003**: Each question has a status of `warned`, `confirmed` or `excluded`.
+  New AI-generated items default to `warned` and display a visible
   "AI-generated — verify against source" notice until promoted.
 - **FR-004**: System MUST provide a structured dispute flow requiring (a) the
   claimed error and (b) the user's own supporting source before submission;
   free-text-only disputes are not accepted as complete.
 - **FR-005**: A disputed item MUST return to `warned` status (if not already)
-  until the dispute is resolved.
+  and remain outside quizzes until resolved. Exclusions remain in force.
+  Only original bank versions awaiting audit or independently source-checked
+  versions can be served. Automated approval preserves the AI warning.
+  A version changed or withdrawn during a quiz receives no grade. Replace it
+  when possible, otherwise reduce the denominator and notify the student.
 - **FR-006**: When a dispute is validated, the generation pipeline (prompt,
   retrieval index, or knowledge-base entry) MUST be corrected, and the
   correction MUST be recorded as a versioned pipeline change (Constitution
