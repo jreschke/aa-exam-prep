@@ -6,8 +6,8 @@ from collections import Counter
 
 from sqlalchemy import func, select
 
-from app.config import settings
 from app.db import _session_maker
+from app.evaluation.judge import require_review_credentials, reviewer_model
 from app.evaluation.review import review_one
 from app.models.orm import Question
 
@@ -50,8 +50,8 @@ async def run(limit, apply=False):
         if not apply:
             print(f"Preview only: {len(rows)} revisions queued. No API calls or writes.")
             return
-        if not settings.review_model or not settings.anthropic_api_key:
-            raise ValueError("Configure REVIEW_MODEL and ANTHROPIC_API_KEY before applying")
+        reviewer_model({})
+        require_review_credentials()
         counts = Counter()
         for qid, version in rows:
             # SDK retries transient errors. Stop on exhaustion or malformed output.

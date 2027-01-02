@@ -3,6 +3,7 @@
 from typing import Literal
 
 from anthropic import Anthropic
+from openai import OpenAI
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
@@ -47,19 +48,59 @@ def reviewer_model(metadata: dict) -> str:
         metadata.get("model"),
         metadata.get("fixed_by_model"),
     )
-    if not model or model.casefold() in {str(m).casefold() for m in writers}:
+
+    def canonical(name):
+        return str(name).casefold().rsplit("/", 1)[-1].split(":")[0]
+
+    if not model or canonical(model) in {canonical(m) for m in writers}:
         raise ValueError("Set REVIEW_MODEL to a distinct reviewer before applying the audit")
     return model
 
 
+def require_review_credentials():
+    if settings.review_provider == "openrouter":
+        if not settings.openrouter_api_key:
+            raise ValueError("Configure OPENROUTER_API_KEY before applying")
+    elif not settings.anthropic_api_key:
+        raise ValueError("Configure ANTHROPIC_API_KEY before applying")
+
+
+def openrouter_output(prompt: str, model: str, schema: dict, name: str) -> str:
+    with OpenAI(
+        api_key=settings.openrouter_api_key,
+        base_url="https://openrouter.ai/api/v1",
+        timeout=60,
+        max_retries=2,
+    ) as client:
+        response = client.chat.completions.create(
+            model=model,
+            max_tokens=3072,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={
+                "type": "json_schema",
+                "json_schema": {"name": name, "strict": True, "schema": schema},
+            },
+            extra_body={"provider": {"require_parameters": True, "data_collection": "deny", "zdr": True}},
+        )
+    if len(response.choices) != 1 or response.choices[0].finish_reason != "stop":
+        raise ValueError("Incomplete OpenRouter review")
+    message = response.choices[0].message
+    if message.refusal or not message.content:
+        raise ValueError("No OpenRouter review")
+    return message.content
+
+
 def judge_question(question, passage: str, model: str) -> JudgeResult:
+    require_review_credentials()
     prompt = render_judge_prompt(
         question.stem, question.options, question.explanation, question.citation["locator"], passage
     )
-    client = Anthropic(api_key=settings.anthropic_api_key, timeout=60, max_retries=2)
     schema = JudgeResult.model_json_schema()
     # Enforce numeric bounds locally since the structured outputs API only accepts a subset of JSON Schema.
     schema["properties"]["quality_score"] = {"type": "integer"}
+    if settings.review_provider == "openrouter":
+        return JudgeResult.model_validate_json(openrouter_output(prompt, model, schema, "question_review"))
+    client = Anthropic(api_key=settings.anthropic_api_key, timeout=60, max_retries=2)
     response = client.messages.create(
         model=model,
         max_tokens=3072,

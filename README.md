@@ -41,9 +41,18 @@ review table to track current versions by topic. An automated pass preserves
 the AI warning and cannot establish that the source itself is accurate.
 
 From `aaStudyQuiz/backend`, preview with `python -m scripts.run_judge --limit 5`.
-Apply migration 015 and deploy answer history before running live batches. Before processing, check permission to send the question and
-cited passage to Anthropic and configure `ANTHROPIC_API_KEY` and a distinct
-`REVIEW_MODEL`. Both apply commands incur model costs.
+Apply migration 015 and deploy answer history before running live batches.
+Check permission to send each question and cited passage to the selected provider.
+Set `REVIEW_MODEL` to a model distinct from the generator and fixer. Keep keys
+in the worker environment or its private, ignored `.env` file.
+
+- For OpenRouter, set `REVIEW_PROVIDER=openrouter`, `OPENROUTER_API_KEY`
+  and a model ID such as `openai/gpt-4.1-mini`. The worker requires structured
+  output and zero data retention. It stops if the provider cannot comply.
+- For direct Anthropic review, set `REVIEW_PROVIDER=anthropic` and
+  `ANTHROPIC_API_KEY`.
+
+Both apply commands incur model costs.
 
 1. Run `python -m scripts.run_judge --limit 5 --apply` for one batch. Each
    decision commits separately. The batch stops after three holds or a model
@@ -53,6 +62,21 @@ cited passage to Anthropic and configure `ANTHROPIC_API_KEY` and a distinct
    and already repaired items stay out of automatic repair.
 3. Repeat the judge batch to check revised versions. A missing or ambiguous
    source requires a source correction. A new version cannot reuse an old pass.
+
+## Question Review Center
+
+Apply migration 016 before deploying. Admins can inspect individual versions,
+compare evidence with approved passages, see aggregate score adjustments and
+queue single-question jobs. Moving a question to a different topic creates a
+pending revision. Verification is a separate explicit action. Older reviews
+may have no saved excerpt.
+
+Run `python -m scripts.review_queue --watch` from the backend on a trusted
+Mac with the private database and model credentials. Omit `--watch` to handle
+at most one queued job. Stop with Ctrl+C. This worker never samples the wider
+bank. OpenRouter corrections use GPT-5 mini followed by an independent review.
+A failed or stale job cannot approve a question. Interrupted jobs are marked
+failed after 15 minutes when the worker next checks in. Requeue explicitly.
 
 ## Answer history
 

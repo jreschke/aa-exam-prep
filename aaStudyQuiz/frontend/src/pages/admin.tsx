@@ -1,3 +1,4 @@
+import { ReviewCenter } from "@/components/ReviewCenter";
 import { PresentationAccess } from "@/components/PresentationAccess";
 import { useEffect, useState, type CSSProperties } from "react";
 
@@ -277,7 +278,7 @@ export function AdminReview() {
 
 const metrics = ["total", "available", "pending", "passed", "held", "corrected", "excluded"] as const;
 
-function Coverage() {
+function Coverage({ inspect }: { inspect: (topic: string) => void }) {
   const [rows, setRows] = useState<ReviewCoverage[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -289,7 +290,7 @@ function Coverage() {
   return (
     <details style={{ ...cardStyle, marginBlock: 20 }}>
       <summary style={{ cursor: "pointer" }}>
-        Question review · {sum("available")} of {sum("total")} available · {sum("pending")} awaiting review
+        Topic coverage · {sum("available")} of {sum("total")} available · {sum("pending")} awaiting review
       </summary>
       <p>Pending includes existing questions still available with a warning. Passed means the automated
         check found source support. Corrected and excluded counts can overlap review states.</p>
@@ -301,7 +302,10 @@ function Coverage() {
           <tbody>{rows.map(row => (
             <tr key={row.topic}>
               <th scope="row" style={{ textAlign: "left" }}>{row.topic}</th>
-              {metrics.map(m => <td key={m}>{row[m]}</td>)}
+              {metrics.map(m => <td key={m}>{m === "held" && row.held ?
+                <button style={{ ...buttonStyle(false), color: colors.cyan, margin: 0 }}
+                  aria-label={`Inspect ${row.held} held in ${row.topic}`} onClick={() => inspect(row.topic)}>{row.held}</button>
+                : row[m]}</td>)}
             </tr>
           ))}</tbody>
           <tfoot><tr><th scope="row" style={{ textAlign: "left" }}>All topics</th>
@@ -314,11 +318,14 @@ function Coverage() {
 }
 
 export default function AdminPage() {
+  const [filter, setFilter] = useState<{ topic: string }>();
+  const [revision, setRevision] = useState(0);
   return (
     <RequireAuth>
       <AppShell active="admin">
+        <ReviewCenter filter={filter} onChange={() => setRevision(v => v + 1)} />
+        <Coverage key={revision} inspect={topic => setFilter({ topic })} />
         <PresentationAccess />
-        <Coverage />
         <AdminReview />
       </AppShell>
     </RequireAuth>

@@ -103,9 +103,7 @@ async def test_pass_is_per_revision_and_retry_safe(db_session, judge):
     ).scalars().all() == [PASSAGE, "Revised"]
     assert (
         await db.scalars(
-            select(QuestionEvaluation.question_version).where(
-                QuestionEvaluation.question_id == q.id
-            )
+            select(QuestionEvaluation.question_version).where(QuestionEvaluation.question_id == q.id)
         )
     ).all() == [1]
     row = next(r for r in await review_coverage(db, "admin") if r["topic"] == topic.name)
@@ -179,7 +177,8 @@ async def test_changed_question_is_never_scored(db_session, redis_client, judge,
             user,
             mode,
             pass_order=[str(q.id)],
-            current_version=1,current={"id":str(q.id)},
+            current_version=1,
+            current={"id": str(q.id)},
             reserves=[str(reserve.id)],
         )
     q.stem = "Revised"
@@ -214,9 +213,7 @@ async def test_replacing_source_invalidates_earlier_pass(db_session, judge):
 
 
 @pytest.mark.parametrize("mode", ["category", "comprehensive"])
-async def test_postgres_quiz_starts_and_grades_current_version(
-    db_session, judge, monkeypatch, mode
-):
+async def test_postgres_quiz_starts_and_grades_current_version(db_session, judge, monkeypatch, mode):
     from app.quiz.session_store import get_session
     from app.redis_client import PostgresSessions
 
@@ -241,3 +238,84 @@ async def test_postgres_quiz_starts_and_grades_current_version(
     )
     assert answer.session_complete and answer.is_correct and answer.total_questions == 1
     assert (await get_session(store, session.session_id))["answers"][0]["version"] == 1
+
+
+async def test_center_evidence_access_and_recheck(db_session, judge):
+    from fastapi import HTTPException
+
+    from app.admin.reviews import Action, detail, queue, request_action
+    from scripts.review_queue import claim, process
+
+    db = db_session
+    admin = str(uuid.uuid4())
+    q, topic = await seed(db)
+    judge.return_value = verdict(evidence="No exact match")
+    assert await review.review_one(db, q.id, 1) == "held"
+    rows = await queue("held", topic.id, "First", 0, db, admin)
+    assert rows["total"] == 1 and rows["items"][0]["id"] == q.id
+    data = await detail(q.id, None, db, admin)
+    assert data["passage"] is None and "excerpt" not in data["review"]
+    await db.execute(
+        text("INSERT INTO presentation_access(user_id,approved,changed_by) VALUES (:id,true,:id)"),
+        {"id": uuid.UUID(admin)},
+    )
+    await db.commit()
+    data = await detail(q.id, 1, db, admin)
+    assert data["passage"] == PASSAGE and data["review"]["excerpt"] == "No exact match"
+    assert data["review"]["matched"] is False
+    action = Action(action="verify", version=1)
+    assert (await request_action(q.id, action, db, admin))["state"] == "queued"
+    with pytest.raises(HTTPException) as error:
+        await request_action(q.id, action, db, admin)
+    assert error.value.status_code == 409
+    judge.return_value = verdict()
+    job = await claim(db)
+    assert await process(db, job) == "passed"
+    assert await claim(db) is None
+    d = await detail(q.id, None, db, admin)
+    assert d["version"] == 2 and d["requests"][0]["state"] == "passed"
+    assert [r["decision"] for r in d["versions"]] == ["passed", "held"]
+    assert (await detail(q.id, 1, db, admin))["actions"] == []
+    with pytest.raises(HTTPException):
+        await request_action(q.id, action, db, admin)
+
+
+async def test_center_move_and_stale_request(db_session, judge):
+    from app.admin.reviews import Action, detail, request_action
+    from scripts.review_queue import claim, process
+
+    db = db_session
+    admin = str(uuid.uuid4())
+    q, topic = await seed(db)
+    other = TaxonomyCategory(name=str(uuid.uuid4()), version=1, parent_id=topic.id)
+    db.add(other)
+    await db.commit()
+    action = Action(action="categorize", version=1, topic_id=other.id)
+    assert (await request_action(q.id, action, db, admin))["version"] == 2
+    assert q.review_state == "pending" and q.taxonomy_category_id == other.id
+    await request_action(q.id, Action(action="verify", version=2), db, admin)
+    job = await claim(db)
+    q.status = "excluded"
+    await db.commit()
+    assert await process(db, job) == "stale"
+    assert not (await detail(q.id, None, db, admin))["actions"]
+    judge.assert_not_called()
+
+
+async def test_center_correction_requires_new_verdict(db_session, judge, monkeypatch):
+    from app.admin.reviews import Action, detail, request_action
+    from scripts.review_queue import claim, process
+
+    db = db_session
+    admin = str(uuid.uuid4())
+    q, _ = await seed(db)
+    judge.return_value = verdict(has_incorrect_answer=True)
+    assert await review.review_one(db, q.id, 1) == "held"
+    assert (await detail(q.id, None, db, admin))["actions"] == ["correct"]
+    fix = FixResult("Edited stem", q.options, PASSAGE, False, "other-writer", "fix-template")
+    monkeypatch.setattr("scripts.review_queue.fix_question", AsyncMock(return_value=fix))
+    await request_action(q.id, Action(action="correct", version=1), db, admin)
+    judge.return_value = verdict()
+    assert await process(db, await claim(db)) == "passed"
+    assert q.version == 2 and q.stem == "Edited stem"
+    assert (await detail(q.id, 1, db, admin))["versions"][1]["invalid_reason"]
