@@ -142,6 +142,9 @@ export const api = {
     request("/admin/presentation-access/" + encodeURIComponent(id), {
       method: "PUT", body: JSON.stringify({ approved }),
     }),
+  guideAnchors: (question: string, signal: AbortSignal) =>
+    request<{ anchors: string[] }>(`/presentations/guide/${encodeURIComponent(question)}/anchors`,
+      { method: "POST", signal, cache: "no-store" }),
   checkLocalAccess: (id: string, revision: string, signal: AbortSignal) =>
     request<{ allowed: boolean }>(`/presentations/${encodeURIComponent(id)}/${encodeURIComponent(revision)}/local-access`,
       { method: "POST", signal, cache: "no-store" }),

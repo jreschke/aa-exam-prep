@@ -94,3 +94,52 @@ async def test_private_presentation_lifecycle(db_session, monkeypatch, tmp_path)
         )
         == 2
     )
+
+
+@pytest.mark.skipif("DATABASE_URL" not in os.environ, reason="requires test database")
+async def test_word_guide_approval(db_session):
+    from app.models.orm import Question, TaxonomyCategory
+
+    db = db_session
+    sid, uid, aid, tid, qid = [uuid4() for _ in range(5)]
+    citation = {"source_resource_id": str(sid), "locator": "Notes, part 1"}
+    db.add(
+        SourceResource(
+            id=sid,
+            name="Notes",
+            resource_type="study_guide",
+            license_status="cleared",
+            is_active=True,
+        )
+    )
+    db.add(TaxonomyCategory(id=tid, name=str(tid), version=1))
+    await db.flush()
+    db.add(
+        ResourceChunk(
+            source_resource_id=sid,
+            locator=citation["locator"],
+            chunk_index=0,
+            chunk_text="Example passage " * 10,
+            embedding=[0.0] * 1024,
+        )
+    )
+    db.add(
+        Question(
+            id=qid,
+            stem="Test",
+            options=[],
+            explanation="Test",
+            citation=citation,
+            taxonomy_category_id=tid,
+            generation_metadata={},
+        )
+    )
+    await db.flush()
+    assert "guide_question" not in await refs.citation_for(db, citation, str(uid), qid)
+    await refs.grant(uid, refs.Grant(approved=True), db, str(aid))
+    assert (await refs.citation_for(db, citation, str(uid), qid))["guide_question"] == str(qid)
+    assert (await refs.guide_anchors(qid, db, str(uid)))["anchors"][0].startswith("examplepassage")
+    await refs.grant(uid, refs.Grant(approved=False), db, str(aid))
+    with pytest.raises(HTTPException) as denied:
+        await refs.guide_anchors(qid, db, str(uid))
+    assert denied.value.status_code == 403

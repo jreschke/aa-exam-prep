@@ -2,7 +2,9 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useAuth } from "@/lib/useAuth";
 import styles from "./SourceReference.module.css";
 
-type Library = { enabled: boolean; files: File[]; notice: string };
+import { chooseDirectory, droppedFiles, isCourseFile } from "@/lib/courseFiles";
+
+type Library = { folder?: string; enabled: boolean; files: File[]; notice: string };
 const empty: Library = { enabled: false, files: [], notice: "" };
 const LibraryContext = createContext<{
   library: Library;
@@ -35,31 +37,74 @@ export function useLocalLibrary() {
 }
 
 export function FolderSettings() {
-  const { library: { enabled, files, notice }, update } = useContext(LibraryContext);
+  const { library, update } = useContext(LibraryContext);
+  const { enabled, files, notice, folder } = library;
   const input = useRef<HTMLInputElement>(null);
-  const folder = files[0]?.webkitRelativePath?.split("/")[0];
+  const individual = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const pdfs = files.filter(f => /\.pdf$/i.test(f.name)).length;
+
+  function select(items: File[], name = "") {
+    const selected = items.filter(f => isCourseFile(f.name));
+    if (!selected.length) {
+      update({ ...library, notice: "No readable PDFs or Word documents found. Try Choose files instead." });
+    } else {
+      update({ enabled: true, files: selected, folder: name, notice: "" });
+    }
+  }
+
+  async function scan(transfer?: DataTransfer) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await (transfer ? droppedFiles(transfer) : chooseDirectory());
+      if (result) select(result.files, result.name);
+      else if (input.current && "webkitdirectory" in input.current) input.current.click();
+      else update({ ...library, notice: "Folder selection is unavailable here. Drop a folder or choose files." });
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError"))
+        update({ ...library, notice: "Couldn’t read that folder. Try dropping it here or choosing files." });
+    } finally { setBusy(false); }
+  }
+
+  function picked(target: HTMLInputElement, directory: boolean) {
+    const items = Array.from(target.files ?? []);
+    target.value = "";
+    if (!items.length) return;
+    const path = items[0].webkitRelativePath;
+    if (directory && !path) {
+      update({ ...library, notice: "Your browser selected a document. Drag the folder here, or use Choose files." });
+    } else select(items, path?.split("/")[0]);
+  }
+
   return <div className={styles.folder}>
     <label>
-      <input type="checkbox" role="switch" checked={enabled}
+      <input type="checkbox" role="switch" checked={enabled} disabled={busy}
         onChange={e => update({ ...empty, enabled: e.target.checked })} />
-      Use PDFs from my device
+      Use course files from my device
     </label>
     {enabled && <>
-      <div>Choose a folder containing your course PDFs. Files stay on this device.
-        Select the folder again after reloading or signing out.</div>
-      <input type="file" hidden multiple accept=".pdf" aria-label="Local course PDFs"
-        ref={input} {...{ webkitdirectory: "" }}
-        onChange={e => {
-          const selected = Array.from(e.currentTarget.files ?? []).filter(f => /\.pdf$/i.test(f.name) && !f.name.startsWith("._"));
-          e.currentTarget.value = "";
-          if (selected.length) update({ enabled, files: selected, notice: "" });
-          else update({ enabled, files, notice: "No PDFs found. Choose another folder." });
-        }} />
+      <input type="file" hidden aria-label="Course folder" ref={input}
+        {...{ webkitdirectory: "", directory: "" }} onChange={e => picked(e.currentTarget, true)} />
+      <input type="file" hidden multiple accept=".pdf,.docx" aria-label="Local course files"
+        ref={individual} onChange={e => picked(e.currentTarget, false)} />
+      <div className={styles.drop} data-drag={drag}
+        onDragOver={e => { e.preventDefault(); setDrag(true); }}
+        onDragLeave={() => setDrag(false)}
+        onDrop={e => { e.preventDefault(); setDrag(false); void scan(e.dataTransfer); }}>
+        <strong>Drop your course folder here</strong>
+        <div>Includes PDFs and Word documents (.docx) in subfolders.</div>
+        <button type="button" disabled={busy} onClick={() => void scan()}>{files.length ? "Change folder" : "Choose folder"}</button>
+        <button type="button" disabled={busy} onClick={() => individual.current?.click()}>Choose files</button>
+      </div>
       <div role="status">
-        {files.length > 0 && <div>{folder || "Selected files"} · {files.length} PDF{files.length === 1 ? "" : "s"}</div>}
+        {busy && <div>Reading folder…</div>}
+        {!!files.length && <div>{folder || "Selected files"} · {pdfs} PDF{pdfs === 1 ? "" : "s"} · {files.length - pdfs} DOCX</div>}
         {notice}
       </div>
-      <button type="button" onClick={() => input.current?.click()}>{files.length ? "Change folder" : "Choose folder"}</button>
+      <div>If the picker opens a folder, drag it here from Finder. Files stay on this device.
+        Reselect after reloading or signing out.</div>
     </>}
   </div>;
 }
@@ -71,7 +116,7 @@ function stem(value: string) {
 // Check only candidate names, then compare the full file to the registered revision.
 // Never transmit a filename, path, computed digest or file contents.
 export async function findLocalPdf(files: File[], title: string, revision: string, signal: AbortSignal) {
-  const candidates = files.filter(f => stem(f.name) === stem(title));
+  const candidates = files.filter(f => /\.pdf$/i.test(f.name) && stem(f.name) === stem(title));
   if (!candidates.length) throw new Error("No matching filename. Choose the folder containing “" + title + ".pdf”.");
   for (const file of candidates) {
     if (signal.aborted) return;

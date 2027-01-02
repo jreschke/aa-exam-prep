@@ -25,7 +25,15 @@ def display_title(name: str) -> str:
 
 def describe(citation, row):
     result = dict(citation)
-    for key in ("title", "page", "page_count", "viewer", "local_revision", "matched"):
+    for key in (
+        "title",
+        "page",
+        "page_count",
+        "viewer",
+        "local_revision",
+        "matched",
+        "guide_question",
+    ):
         result.pop(key, None)
     if not row:
         return result
@@ -48,7 +56,7 @@ def describe(citation, row):
     return result
 
 
-async def citation_for(db, citation, user_id):
+async def citation_for(db, citation, user_id, question_id=None):
     try:
         sid = UUID(str(citation.get("source_resource_id")))
     except ValueError:
@@ -57,7 +65,7 @@ async def citation_for(db, citation, user_id):
         (
             await db.execute(
                 text("""
-        SELECT COALESCE(f.title,s.name) AS name, f.published, s.is_active AND s.license_status='cleared' AS active,
+        SELECT s.resource_type, COALESCE(f.title,s.name) AS name, f.published, s.is_active AND s.license_status='cleared' AS active,
             f.pages,f.sha256,f.passages ->> CAST(:loc AS text) AS passage_hash,
             (SELECT min(c.chunk_text) FROM resource_chunk c WHERE c.source_resource_id=s.id
              AND c.locator=:loc HAVING COUNT(*)=1) AS chunk_text,
@@ -71,7 +79,18 @@ async def citation_for(db, citation, user_id):
         .mappings()
         .first()
     )
-    return describe(citation, row)
+    result = describe(citation, row)
+    if (
+        question_id
+        and row
+        and row["resource_type"] == "study_guide"
+        and row["allowed"]
+        and row["active"]
+        and row["chunk_text"]
+        and "page" not in result
+    ):
+        result["guide_question"] = str(question_id)
+    return result
 
 
 class Grant(BaseModel):
@@ -184,3 +203,26 @@ async def presentation(
             "Content-Disposition": 'attachment; filename="presentation.pdf"',
         },
     )
+
+
+@router.post("/presentations/guide/{question_id}/anchors")
+async def guide_anchors(
+    question_id: UUID, db=Depends(get_db), user_id=Depends(get_current_user_id)
+):
+    """Return short search terms for the cited passage in an approved local Word guide."""
+    passage = await db.scalar(
+        text("""
+        SELECT min(c.chunk_text) FROM question q
+        JOIN source_resource s ON s.id::text=q.citation->>'source_resource_id'
+        JOIN resource_chunk c ON c.source_resource_id=s.id AND c.locator=q.citation->>'locator'
+        WHERE q.id=:qid AND q.status IN ('warned','confirmed')
+          AND s.is_active AND s.license_status='cleared' AND s.resource_type='study_guide'
+          AND EXISTS (SELECT 1 FROM presentation_access WHERE user_id=:uid AND approved)
+        HAVING count(*) = 1
+    """),
+        dict(qid=question_id, uid=UUID(user_id)),
+    )
+    if not passage:
+        raise HTTPException(403, "Guide unavailable")
+    token = re.sub("[^a-z0-9]", "", passage.lower())
+    return {"anchors": [token[i : i + 60] for i in range(0, len(token) - 59, 40)]}

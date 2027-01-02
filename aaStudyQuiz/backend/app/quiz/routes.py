@@ -190,7 +190,7 @@ async def submit_answer(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    citation = await citation_for(db, result.citation, user_id)
+    citation = await citation_for(db, result.citation, user_id, question.id)
     add_answer(state, question_id, body.answer_option_id, is_correct=result.is_correct)
 
     if state["mode"] == "category":
