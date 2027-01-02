@@ -21,3 +21,7 @@
 .folder input[role=switch]:checked {background:#00e5ff}
 .folder input[role=switch]:checked::before {background:#0e1624;transform:translateX(16px)}
 .folder button {border:1px solid #456079;background:#16263b;color:#dafaff;font:inherit;cursor:pointer;margin-top:8px;border-radius:8px;padding:10px 14px}
+.drop {padding:18px 12px; margin:8px 0; text-align:center; border:1px dashed #6385a7; border-radius:12px; background:#101e30}
+.drop strong {color:#f8f9fa;font-size:16px}
+.drop[data-drag=true] {background:#113244;border-color:#00e5ff}
+.drop button {margin:12px 5px 0}

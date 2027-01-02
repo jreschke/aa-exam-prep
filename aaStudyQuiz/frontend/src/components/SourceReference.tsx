@@ -1,3 +1,4 @@
+import { WordGuide } from "./WordGuide";
 import { findLocalPdf, FolderSettings, useLocalLibrary } from "./LocalPresentations";
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
@@ -15,6 +16,8 @@ export function SourceReference({ citation, warned }: { citation: Record<string,
   const label = typeof title === "string" && title ? title : "Source document";
   const library = useLocalLibrary();
   const revision = library.enabled ? citation.local_revision : viewer;
+  const guide = citation.guide_question;
+  const canReadGuide = typeof guide === "string" && library.enabled && library.files.length > 0;
   const canOpen = (!library.enabled || library.files.length > 0) && typeof revision === "string" && typeof id === "string" && typeof page === "number" && matched === true;
   return <aside className={styles.source} aria-label="Question source">
     <div className={styles.caption}>Source reference</div>
@@ -24,7 +27,9 @@ export function SourceReference({ citation, warned }: { citation: Record<string,
         : title ? (part ? `Text part ${part} · No verified page` : "Page not yet verified") : locator || "Reference unavailable"}
     </div>
     {canOpen && <button ref={trigger} className={styles.open} onClick={() => setOpen(true)}>{library.enabled ? "View local PDF" : "View source"}</button>}
-    {typeof citation.local_revision === "string" && <FolderSettings />}
+    {canReadGuide && <button className={styles.open} onClick={() => setOpen(true)}>View local Word guide</button>}
+    {(typeof citation.local_revision === "string" || typeof guide === "string") && <FolderSettings />}
+    {open && canReadGuide && <WordGuide files={library.files} title={label} question={guide} close={() => setOpen(false)} />}
     {warned && <div style={{ color: colors.textMuted, marginTop: 8 }}>AI-generated · Verify against the source</div>}
     {open && canOpen && <Viewer id={id} revision={revision} files={library.enabled ? library.files : undefined} start={page} title={label} close={() => { setOpen(false); requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true })); }} />}
   </aside>;
