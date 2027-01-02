@@ -1,0 +1,71 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { api, type ReviewDetail } from "@/lib/apiClient";
+import { ReviewCenter } from "@/components/ReviewCenter";
+
+vi.mock("@/lib/apiClient", () => ({
+  api: { listCategories: vi.fn(), reviews: vi.fn(), reviewDetail: vi.fn(), reviewAction: vi.fn() },
+}));
+vi.mock("@/components/SourceReference", () => ({
+  SourceReference: ({ citation }: { citation: { page: number } }) => <div>Page {citation.page}</div>,
+}));
+
+const item = { id: "sample", version: 2, review_state: "held", status: "warned", topic: "First",
+  stem: "Which letter?", request: null };
+const detail: ReviewDetail = {
+  ...item, current_version: 2, topic_id: "first", explanation: "An explanation.",
+  actions: ["verify", "correct", "categorize"], requests: [],
+  options: [{ id: "a", text: "Alpha", is_correct: true }, { id: "b", text: "Beta", is_correct: false }],
+  access: true, source_changed: false, passage: "A passage.", citation: { page: 20 },
+  versions: [{ version: 2, captured_at: "2026-12-01", topic: "First", decision: "held", quality_score: 4,
+    adjustments: 0, invalid_reason: null, invalidated_at: null }],
+  review: { reasoning: "No matching evidence", reviewed_at: "2026-12-01", model_name: "reviewer",
+    prompt_template_id: "test", matched: null, source_support: "insufficient", has_incorrect_answer: false,
+    poorly_written: false, too_easy: false, is_administrative: false },
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(api.listCategories).mockResolvedValue([{ id: "second", name: "Second", parent_id: "root",
+    exam_blueprint_weight: null, version: 1 }]);
+  vi.mocked(api.reviews).mockResolvedValue({ items: [item], total: 1 });
+  vi.mocked(api.reviewDetail).mockResolvedValue(detail);
+  vi.mocked(api.reviewAction).mockResolvedValue({ state: "queued", version: 2 });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+});
+
+async function openItem() {
+  render(<ReviewCenter onChange={vi.fn()} />);
+  fireEvent.click(await screen.findByText("Which letter?"));
+  await screen.findByText("No matching evidence");
+}
+
+it("distinguishes historical missing evidence and queues only the displayed revision", async () => {
+  await openItem();
+  expect(screen.getByText("Page 20")).toBeInTheDocument();
+  expect(screen.getByText(/Marked answer/)).toBeInTheDocument();
+  expect(screen.getByText(/No excerpt was saved/)).toBeInTheDocument();
+  expect(screen.getByText("A passage.")).toBeInTheDocument();
+  expect(api.reviewAction).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Queue verification"));
+  await waitFor(() => expect(api.reviewAction).toHaveBeenCalledWith("sample", 2, "verify", undefined));
+});
+
+it("protects evidence and suppresses duplicate requests while queued", async () => {
+  vi.mocked(api.reviewDetail).mockResolvedValue({ ...detail, access: false, passage: null,
+    requests: [{ action: "correct", state: "queued", version: 2, result_version: null, updated_at: "2026-12-01" }] });
+  await openItem();
+  expect(screen.getByText(/Presentation approval/)).toBeInTheDocument();
+  expect(screen.getByText(/Queued on Mac/)).toBeInTheDocument();
+  expect(screen.queryByText("Request correction")).toBeNull();
+});
+
+it("requires confirmation before moving a topic", async () => {
+  await openItem();
+  fireEvent.change(screen.getByLabelText("New topic"), { target: { value: "second" } });
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  fireEvent.click(screen.getByText("Change topic"));
+  expect(api.reviewAction).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Change topic"));
+  await waitFor(() => expect(api.reviewAction).toHaveBeenCalledWith("sample", 2, "categorize", "second"));
+});

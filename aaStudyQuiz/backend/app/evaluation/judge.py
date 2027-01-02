@@ -65,7 +65,7 @@ def require_review_credentials():
         raise ValueError("Configure ANTHROPIC_API_KEY before applying")
 
 
-def openrouter_review(prompt: str, model: str, schema: dict) -> JudgeResult:
+def openrouter_output(prompt: str, model: str, schema: dict, name: str) -> str:
     with OpenAI(
         api_key=settings.openrouter_api_key,
         base_url="https://openrouter.ai/api/v1",
@@ -78,7 +78,7 @@ def openrouter_review(prompt: str, model: str, schema: dict) -> JudgeResult:
             messages=[{"role": "user", "content": prompt}],
             response_format={
                 "type": "json_schema",
-                "json_schema": {"name": "question_review", "strict": True, "schema": schema},
+                "json_schema": {"name": name, "strict": True, "schema": schema},
             },
             extra_body={"provider": {"require_parameters": True, "data_collection": "deny", "zdr": True}},
         )
@@ -87,7 +87,7 @@ def openrouter_review(prompt: str, model: str, schema: dict) -> JudgeResult:
     message = response.choices[0].message
     if message.refusal or not message.content:
         raise ValueError("No OpenRouter review")
-    return JudgeResult.model_validate_json(message.content)
+    return message.content
 
 
 def judge_question(question, passage: str, model: str) -> JudgeResult:
@@ -99,7 +99,7 @@ def judge_question(question, passage: str, model: str) -> JudgeResult:
     # Enforce numeric bounds locally since the structured outputs API only accepts a subset of JSON Schema.
     schema["properties"]["quality_score"] = {"type": "integer"}
     if settings.review_provider == "openrouter":
-        return openrouter_review(prompt, model, schema)
+        return JudgeResult.model_validate_json(openrouter_output(prompt, model, schema, "question_review"))
     client = Anthropic(api_key=settings.anthropic_api_key, timeout=60, max_retries=2)
     response = client.messages.create(
         model=model,

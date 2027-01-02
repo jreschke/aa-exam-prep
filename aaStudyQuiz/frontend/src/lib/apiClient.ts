@@ -174,7 +174,41 @@ export interface ReviewCoverage {
   excluded: number;
 }
 
+export type ReviewAction = "verify" | "correct" | "categorize";
+export type ReviewItem = {
+  id: string; stem: string; version: number; topic: string; status: string;
+  review_state: string; request: string | null;
+};
+export type ReviewDetail = {
+  worker_recent?: boolean;
+  id: string; stem: string; version: number; current_version: number; topic_id: string;
+  status: string; review_state: string; explanation: string;
+  options: { id: string; text: string; is_correct: boolean }[];
+  citation: Record<string, unknown>; passage: string | null; access: boolean; source_changed: boolean;
+  actions: ReviewAction[];
+  review: {
+    model_name: string | null; prompt_template_id: string | null; reviewed_at: string | null;
+    reasoning: string | null; source_support: string | null; excerpt?: string | null;
+    reviewer_reason?: string | null; matched: boolean | null; has_incorrect_answer: boolean;
+    is_administrative: boolean; too_easy: boolean; poorly_written: boolean;
+  };
+  versions: { version: number; captured_at: string; topic: string; decision: string | null;
+    quality_score: number | null; adjustments: number; invalid_reason: string | null; invalidated_at: string | null }[];
+  requests: { action: ReviewAction; state: string; version: number; result_version: number | null; updated_at: string }[];
+};
+
 export const api = {
+  reviews: (state: string, topic: string, search: string, offset: number) => {
+    const params = new URLSearchParams({ state, search, offset: String(offset) });
+    if (topic) params.set("topic", topic);
+    return request<{ items: ReviewItem[]; total: number; worker_recent?: boolean }>(`/admin/reviews?${params}`, { cache: "no-store" });
+  },
+  reviewDetail: (id: string, version?: number) =>
+    request<ReviewDetail>(`/admin/reviews/${id}${version ? "?version=" + version : ""}`, { cache: "no-store" }),
+  reviewAction: (id: string, version: number, action: ReviewAction, topic_id?: string) =>
+    request<{ state: string; version: number }>(`/admin/reviews/${id}`, {
+      method: "POST", body: JSON.stringify({ action, version, topic_id }),
+    }),
   reviewCoverage: () => request<ReviewCoverage[]>("/admin/review-coverage"),
   presentationUsers: () => request<string[]>("/admin/presentation-access"),
   setPresentationAccess: (id: string, approved: boolean) =>

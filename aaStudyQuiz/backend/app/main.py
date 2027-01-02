@@ -49,6 +49,7 @@ async def me(user_id: str = Depends(get_current_user_id)) -> dict:
 
 
 # Routers are registered here as each module lands (T028, T037, T042, T045, T053, ...)
+from app.admin.reviews import router as review_router
 from app.admin.routes import router as admin_router
 from app.disputes.routes import router as disputes_router
 from app.evaluation.routes import router as evaluation_router
@@ -68,3 +69,6 @@ app.include_router(evaluation_router)
 app.include_router(quiz_attempts_router)
 app.include_router(admin_router)
 app.include_router(presentation_router)
+
+
+app.include_router(review_router)

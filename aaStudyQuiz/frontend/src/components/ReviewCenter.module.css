@@ -1,0 +1,47 @@
+.center {
+  background: #101826;
+  border: 1px solid #273750;
+  border-radius: 16px;
+  padding: clamp(14px, 3vw, 26px);
+  color: #f8f9fa;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 18px;
+}
+.center h1, .center h3 { font-family: "Space Grotesk", sans-serif; line-height: 1.35 }
+.center h1 { font-size: 25px; margin: 0 0 20px }
+.center h3 { margin: 24px 0 12px; font-size: 18px }
+.center p { margin: 10px 0 }
+.center summary { cursor: pointer }
+.row, .event { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin: 14px 0 }
+.center button, .center input, .center select {
+  background: #0b121f; border: 1px solid #364962; color: #e5edf9;
+  border-radius: 8px; padding: 10px 14px; font: inherit; font-size: 14px; max-width: 100%;
+}
+.center button { cursor: pointer }
+.center button:disabled { opacity: .65; cursor: default }
+.center button:focus-visible, .center input:focus-visible, .center select:focus-visible {
+  outline: 2px solid #00e5ff; outline-offset: 3px
+}
+.center button:enabled:hover { border-color: #00e5ff }
+.center input, .center select { flex: 1 1 210px; min-width: 0; width: 100% }
+.center button[aria-pressed=true], .center .primary { background: #00e5ff; color: #071421; font-weight: 700 }
+.center .item {
+  background: #152135; display: block; width: 100%; text-align: left;
+  padding: 16px; margin: 10px 0; line-height: 1.55;
+}
+.item strong { display: block; font-size: 16px; margin-top: 9px; font-weight: 500 }
+.badge { display: inline-block; padding: 3px 9px; border-radius: 12px; background: #203758; font-weight: 600; font-size: 12px; margin-right: 8px }
+.badge[data-state=held] { background: #463419; color: #ffcf7a }
+.badge[data-state=passed], .answers .key { background: #103531; color: #abf5d6 }
+.meta { color: #acbed6; font-size: 13px }
+.reason { background: #19273a; padding: 14px; border-left: 3px solid #8ba9cf; border-radius: 6px }
+.answers { list-style: none; padding: 0; margin: 0 }
+.answers li { background: #182336; padding: 12px; margin-bottom: 6px; border-radius: 6px }
+.answers b { margin-right: 8px }
+.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 12px }
+.compare > div { min-width: 0; padding: 14px; background: #0b121e; border-radius: 8px }
+.quote { white-space: pre-wrap; font-size: 14px; max-height: 340px; overflow: auto }
+.quote mark { background: #264c47; color: #d3ffed }
+.event { border-top: 1px solid #28394d; padding-top: 12px }
+.event div { flex: 1 1 210px }

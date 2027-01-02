@@ -1,5 +1,5 @@
 """
-Question repair via Claude Sonnet 5 - takes a judge-flagged question plus
+Question repair via a separate writer model - takes a judge-flagged question plus
 the judge's own critique and produces a corrected version, grounded in the
 same source material as the original (not the judge's summary of it, to
 avoid compounding paraphrase drift). Uses a separate model with the same structured-outputs approach as
@@ -103,7 +103,6 @@ async def fix_question(
     if source_text is None:
         return None
 
-    client = Anthropic(api_key=settings.anthropic_api_key, timeout=60, max_retries=2)
     prompt = render_fix_prompt(
         stem=question.stem,
         options=question.options,
@@ -113,6 +112,15 @@ async def fix_question(
         review_notes=_review_notes(evaluation),
     )
 
+    if settings.review_provider == "openrouter":
+        from app.evaluation.judge import openrouter_output, reviewer_model
+
+        model = "openai/gpt-5-mini"
+        reviewer_model({"fixed_by_model": model})
+        parsed = json.loads(openrouter_output(prompt, model, _RESPONSE_SCHEMA, "question_repair"))
+        return FixResult(**parsed, model=model, prompt_template_id=MCQ_FIX_TEMPLATE_ID)
+
+    client = Anthropic(api_key=settings.anthropic_api_key, timeout=60, max_retries=2)
     response = client.messages.create(
         model=FIX_MODEL,
         # Sonnet 5 spends a chunk of this budget on unrequested extended
