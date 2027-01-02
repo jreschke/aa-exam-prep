@@ -37,6 +37,7 @@ async def queue(
         "passed",
         "all",
         "requests",
+        "drafts",
         "flagged",
         "human",
         "deleted",
@@ -54,16 +55,17 @@ async def queue(
 ):
     rows = await db.execute(
         text("""
-        SELECT q.id,q.version,q.stem,q.status,q.review_state,t.name topic,r.state request,a.priority,a.reasons,
+        SELECT q.id,q.version,q.stem,d.stem draft_stem,q.status,q.review_state,t.name topic,r.state request,a.priority,a.reasons,
           count(*) over() AS total
         FROM question q JOIN taxonomy_category t ON t.id=q.taxonomy_category_id
+        LEFT JOIN replacement_draft d ON (d.question_id,d.version)=(q.id,q.version)
         LEFT JOIN exam_screen a ON (a.question_id,a.version)=(q.id,q.version)
         LEFT JOIN LATERAL (
           SELECT state,created_at FROM review_request WHERE question_id=q.id
           ORDER BY created_at DESC LIMIT 1
         ) r ON true
         WHERE (:state='all' OR q.review_state=:state OR (:state='pending' AND q.review_state='legacy')
-          OR :state=a.priority OR (:state='flagged' AND (
+          OR (:state='drafts' AND d.id IS NOT NULL) OR :state=a.priority OR (:state='flagged' AND (
             EXISTS(SELECT 1 FROM human_review h WHERE h.question_id=q.id AND h.version=q.version
               AND h.action='flag' AND h.actor=:uid)
             OR EXISTS(SELECT 1 FROM question_evaluation e WHERE e.question_id=q.id
@@ -78,7 +80,7 @@ async def queue(
                  AND (d.question_version=q.version OR d.question_version IS NULL))
             AND NOT EXISTS(SELECT 1 FROM invalid_revision i WHERE i.question_id=q.id AND i.version=q.version)))
           AND (CAST(:topic AS uuid) IS NULL OR t.id=:topic)
-          AND (strpos(lower(q.stem),lower(:search))>0 OR q.id::text LIKE :search || '%')
+          AND (strpos(lower(q.stem),lower(:search))>0 OR strpos(lower(d.stem),lower(:search))>0 OR q.id::text LIKE :search || '%')
         ORDER BY q.status='excluded',r.created_at DESC NULLS LAST, q.review_state='held' DESC,t.name,q.id
         LIMIT 20 OFFSET :offset
     """),
@@ -126,6 +128,42 @@ async def permitted(db, q):
     if flags.repairable and q.review_state == "held":
         actions.append("correct")
     return actions
+
+
+async def replacement(db, q, admin):
+    row = (
+        (
+            await db.execute(
+                text("""
+        SELECT * FROM replacement_draft WHERE question_id=:qid AND version=:v
+    """),
+                dict(qid=q.id, v=q.version),
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        return None
+    ref = dict(source_resource_id=str(row.source_id), locator=row.locator, primekg_node_ids=[])
+    citation = await citation_for(db, ref, admin)
+    passage = None
+    if citation.get("local_revision") == row.file_hash:
+        passage = await _find_source_text(db, ref)
+    ready = bool(passage and digest(passage) == row.passage_hash)
+    return dict(
+        id=row.id,
+        stem=row.stem,
+        explanation=row.explanation,
+        options=[
+            dict(id=o["id"], text=c, is_correct=i == row.correct)
+            for i, (o, c) in enumerate(zip(q.options, row.choices))
+        ],
+        citation=citation,
+        passage=passage if ready else None,
+        ready=ready,
+        ref=ref,
+    )
 
 
 @router.get("/{qid}")
@@ -245,6 +283,7 @@ async def detail(qid: UUID, version: int | None = None, db=Depends(get_db), admi
         .all()
     )
     return dict(
+        draft=await replacement(db, q, admin) if current else None,
         notes=[dict(n) for n in notes],
         ratings=[dict(n) for n in ratings],
         screen=dict(screen) if screen else None,
@@ -320,6 +359,7 @@ async def request_action(qid: UUID, body: Action, db=Depends(get_db), admin=Depe
 
 
 class HumanAction(BaseModel):
+    draft_id: UUID | None = None
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     version: int
     action: Literal["human", "deleted", "flag"]
@@ -343,6 +383,10 @@ async def human_action(qid: UUID, body: HumanAction, db=Depends(get_db), admin=D
     if q.version != body.version or q.review_state == "deleted":
         raise HTTPException(409, "Revision changed or archived. Refresh before continuing.")
     args = dict(qid=qid, v=q.version, uid=UUID(admin), action=body.action, reason=body.reason, source=None)
+    if body.draft_id:
+        draft = await replacement(db, q, admin)
+        if body.action != "human" or not draft or draft["id"] != body.draft_id or not draft["ready"]:
+            raise HTTPException(409, "Draft, source or presentation access changed. Refresh before approval.")
     flags = await restrictions(db, q)
     metadata = dict(q.generation_metadata)
     if body.action == "flag":
@@ -380,13 +424,16 @@ async def human_action(qid: UUID, body: HumanAction, db=Depends(get_db), admin=D
                 ):
                     raise HTTPException(403, "Presentation approval required.")
                 args["source"] = body.source_text
-            else:
+            elif not body.draft_id:
                 args["source"] = await db.scalar(
                     text(
                         "SELECT source_text FROM human_review WHERE question_id=:qid AND version=:v AND action='human'"
                     ),
                     args,
                 )
+            if body.draft_id:
+                q.citation = draft["ref"]
+                metadata["approved_draft"] = str(body.draft_id)
             # Preserve option ids for grading. Never accept an arbitrary citation or metadata.
             q.stem = body.stem
             q.explanation = body.explanation

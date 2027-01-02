@@ -92,3 +92,23 @@ it("requires a deletion reason and keeps scores by default",async () => {
   fireEvent.click(screen.getByText("Confirm deletion"));
   expect(api.manualReview).toHaveBeenCalledWith("sample",{action:"deleted",version:2,reason:"Duplicate",invalidate:false});
 });
+
+it("uses the proposed reference and preserves the original until explicit approval",async () => {
+  vi.mocked(api.reviewDetail).mockResolvedValue({...detail, draft:{
+    id:"draft", ready:true,stem:"New question?", explanation:"New rationale",options:detail.options,
+    citation:{page:12},passage:"Page evidence",
+  }});
+  vi.mocked(api.manualReview).mockResolvedValue({version:3,status:"confirmed"});
+  await openItem();
+  expect(screen.getByText("Page 12")).toBeInTheDocument();
+  expect(screen.getByDisplayValue("Page evidence")).toBeInTheDocument();
+  expect(screen.getByText("Page 20")).toBeInTheDocument();
+  fireEvent.change(screen.getByDisplayValue("New question?"),{target:{value:"Updated draft?"}});
+  vi.mocked(window.confirm).mockReturnValueOnce(false);
+  fireEvent.click(screen.getByText("Approve replacement"));
+  expect(api.manualReview).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Approve replacement"));
+  expect(api.manualReview).toHaveBeenCalledWith("sample",expect.objectContaining({
+    draft_id:"draft",version:2,action:"human",stem:"Updated draft?",invalidate:false,
+  }));
+});

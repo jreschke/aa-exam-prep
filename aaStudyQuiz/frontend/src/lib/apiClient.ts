@@ -176,16 +176,21 @@ export interface ReviewCoverage {
 
 export type ReviewAction = "verify" | "correct" | "categorize";
 export type ManualDecision = {
+  draft_id?: string;
   version: number; action: "flag" | "deleted" | "human"; reason: string;
   invalidate?: boolean; stem?: string; choices?: string[]; correct?: number;
   explanation?: string; topic_id?: string; source_text?: string;
 };
 export type ReviewItem = {
+  draft_stem?: string;
   priority?: string; reasons?: string[];
   id: string; stem: string; version: number; topic: string; status: string;
   review_state: string; request: string | null;
 };
 export type ReviewDetail = {
+  draft?: { id: string; ready: boolean; stem: string; explanation: string;
+    citation: Record<string, unknown>; passage: string | null;
+    options: { id: string; text: string; is_correct: boolean }[] } | null;
   notes?: { action: string; reason: string; created_at: string; source_text?: string }[];
   screen?: { priority: string; reasons: string[] };
   ratings?: Record<string,boolean>[];

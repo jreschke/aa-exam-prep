@@ -403,3 +403,76 @@ async def test_human_supersedes_queued_request_and_preserves_holds(db_session):
     )
     with pytest.raises(HTTPException):
         await request_action(q.id, Action(version=2, action="verify"), db, admin)
+
+
+async def test_replacement_is_private_until_explicit_approval(db_session, judge):
+    from fastapi import HTTPException
+
+    from app.admin.reviews import HumanAction, detail, human_action, queue
+
+    db = db_session
+    admin = str(uuid.uuid4())
+    q, topic = await seed(db)
+    await review.review_one(db, q.id, 1)
+    sid = uuid.UUID(q.citation["source_resource_id"])
+    src = await db.get(SourceResource, sid)
+    filehash = "a" * 64
+    db.add(
+        ResourceChunk(
+            source_resource_id=sid,
+            chunk_index=1,
+            chunk_text="Evidence",
+            locator="page 2",
+            embedding=[0.1] * 1024,
+        )
+    )
+    await db.flush()
+    params = dict(
+        sid=sid,
+        h=filehash,
+        v=src.ingestion_version,
+        p=review.digest("Evidence"),
+        qid=q.id,
+        uid=uuid.UUID(admin),
+    )
+    await db.execute(
+        text("""INSERT INTO presentation_file(source_id,version,sha256,title,pages,passages)
+        VALUES(:sid,:v,:h,'Title',2,jsonb_build_object('page 2',cast(:p as text)))"""),
+        params,
+    )
+    did = await db.scalar(
+        text(
+            """INSERT INTO replacement_draft(question_id,version,stem,choices,correct,explanation,source_id,locator,file_hash,passage_hash)
+        VALUES(:qid,1,'Draft',ARRAY['A','B','C','D'],1,'Why',:sid,'page 2',:h,:p) RETURNING id"""
+        ),
+        params,
+    )
+    await db.commit()
+    assert (await get_question(db, q.id)).stem == "First letter?"
+    assert (await queue("drafts", topic.id, "Draft", 0, db, admin))["total"] == 1
+    body = HumanAction(
+        version=1,
+        action="human",
+        draft_id=did,
+        stem="Edited",
+        choices=list("ABCD"),
+        correct=1,
+        explanation="Why",
+        reason="Reviewed",
+    )
+    assert (await detail(q.id, None, db, admin))["draft"]["passage"] is None
+    with pytest.raises(HTTPException):
+        await human_action(q.id, body, db, admin)
+    await db.execute(
+        text("INSERT INTO presentation_access(user_id,approved,changed_by) VALUES(:uid,true,:uid)"), params
+    )
+    draft = (await detail(q.id, None, db, admin))["draft"]
+    assert draft["ready"] and draft["citation"]["page"] == 2 and draft["passage"] == "Evidence"
+    await db.execute(text("UPDATE presentation_file SET sha256=repeat('b',64) WHERE source_id=:sid"), params)
+    with pytest.raises(HTTPException):
+        await human_action(q.id, body, db, admin)
+    await db.execute(text("UPDATE presentation_file SET sha256=:h WHERE source_id=:sid"), params)
+    await human_action(q.id, body, db, admin)
+    assert q.version == 2 and q.stem == "Edited" and q.citation["locator"] == "page 2"
+    assert (await queue("drafts", topic.id, "", 0, db, admin))["total"] == 0
+    assert (await detail(q.id, 1, db, admin))["stem"] == "First letter?"
