@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://user:password@localhost:5432/aa_exam_prep"
 
     # Upstash Redis - short-term (session) memory store, per FR-019
-    quiz_session_store: Literal["redis", "postgres"] = "redis"
+    quiz_session_store: Literal["redis", "postgres"] = "postgres"  # legacy setting, PostgreSQL owns progress
     redis_url: str = "redis://localhost:6379/0"
 
     # Chat model for question generation, via any OpenAI-compatible API: NVIDIA's integrate

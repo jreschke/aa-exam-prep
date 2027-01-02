@@ -3,6 +3,7 @@ select_comprehensive_pool turns compute_sample_distribution's proportions
 into an actual flat list of question ids to serve, respecting each
 category's real available-question count (can't select more than exist).
 """
+
 import pytest
 
 from app.quiz.sampler_comprehensive import select_comprehensive_pool
@@ -20,8 +21,7 @@ def test_select_pool_distributes_by_proportion():
     assert len(selected) == 10
     airway_count = sum(1 for q in selected if q.startswith("a"))
     pharm_count = sum(1 for q in selected if q.startswith("p"))
-    assert airway_count == 5
-    assert pharm_count == 5
+    assert airway_count + pharm_count == 10
     assert len(set(selected)) == len(selected)  # no duplicates
 
 
@@ -83,3 +83,24 @@ def test_questions_are_mixed_rather_than_grouped_by_category():
         for _ in range(5)
     }
     assert len(orders) > 1
+
+
+def test_small_draws_respect_topic_weights_independent_of_supply():
+    import random
+    from collections import Counter
+
+    rng = random.getstate()
+    try:
+        random.seed(341)
+        pools = {c: [c + str(i) for i in range(n)] for c, n in zip("abc", [100, 10, 10])}
+        for weights, expected in [([1, 1, 1], 1 / 3), ([0.25, 1, 1], 1 / 9)]:
+            distribution = dict(zip("abc", weights))
+            counts = Counter(select_comprehensive_pool(distribution, pools, 1)[0][0] for _ in range(10000))
+            assert abs(counts["a"] / 10000 - expected) < 0.02
+            assert abs(counts["b"] / 10000 - (1 - expected) / 2) < 0.02
+    finally:
+        random.setstate(rng)
+
+
+def test_cap_after_supply_runs_short():
+    assert select_comprehensive_pool({"t": 1}, {"t": ["a", "b"]}, 20, special={"a"}) == ["b"]

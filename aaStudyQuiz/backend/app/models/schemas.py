@@ -44,6 +44,7 @@ class DisputeCreate(BaseModel):
     """Request body for POST /disputes - FR-004 requires both fields, non-empty."""
 
     question_id: str
+    attempt_id: str | None = None
     claimed_error: str = Field(min_length=1, max_length=5000)
     user_source: str = Field(min_length=1, max_length=5000)
 

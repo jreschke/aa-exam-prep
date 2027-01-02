@@ -9,6 +9,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin.repository import (
@@ -63,22 +64,31 @@ def _review_question(question) -> ReviewQuestionOut:
 
 @router.get("/disputes", response_model=list[OpenDisputeOut])
 async def open_disputes(db: AsyncSession = Depends(get_db), _admin: str = Depends(require_admin)):
-    return [
-        OpenDisputeOut(
-            id=dispute.id,
-            claimed_error=dispute.claimed_error,
-            user_source=dispute.user_source,
-            created_at=dispute.created_at,
-            question=_review_question(question),
+    rows = []
+    for dispute, question in await list_open_disputes(db):
+        displayed = _review_question(question)
+        if dispute.question_version and dispute.question_version != question.version:
+            old = await db.scalar(
+                text("SELECT snapshot FROM question_revision WHERE question_id=:q AND version=:v"),
+                {"q": question.id, "v": dispute.question_version},
+            )
+            displayed = displayed.model_copy(
+                update={k: old[k] for k in ("stem", "options", "explanation", "citation")}
+            )
+        rows.append(
+            OpenDisputeOut(
+                id=dispute.id,
+                claimed_error=dispute.claimed_error,
+                user_source=dispute.user_source,
+                created_at=dispute.created_at,
+                question=displayed,
+            )
         )
-        for dispute, question in await list_open_disputes(db)
-    ]
+    return rows
 
 
 @router.get("/flagged-questions", response_model=list[FlaggedQuestionOut])
-async def flagged_questions(
-    db: AsyncSession = Depends(get_db), admin_id: str = Depends(require_admin)
-):
+async def flagged_questions(db: AsyncSession = Depends(get_db), admin_id: str = Depends(require_admin)):
     return [
         FlaggedQuestionOut(
             flagged_at=evaluation.created_at,

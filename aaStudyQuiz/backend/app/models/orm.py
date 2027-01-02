@@ -86,6 +86,7 @@ class Question(Base):
 
 
 class Dispute(Base):
+    question_version: Mapped[int | None] = mapped_column(Integer)
     __tablename__ = "dispute"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -145,7 +146,12 @@ class QuizAttempt(Base):
     category_label: Mapped[str] = mapped_column(Text, nullable=False)
     total_questions: Mapped[int] = mapped_column(Integer, nullable=False)
     correct_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    original_total: Mapped[int | None] = mapped_column(Integer)
+    original_correct: Mapped[int | None] = mapped_column(Integer)
+    adjusted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    original_pool: Mapped[dict | None] = mapped_column(JSON, deferred=True)
 
 
 class MasteryRecord(Base):

@@ -63,6 +63,6 @@ describe("DisputeForm", () => {
     fireEvent.click(screen.getByRole("button", { name: /submit dispute/i }));
 
     await waitFor(() => expect(screen.getByText(/dispute submitted/i)).toBeInTheDocument());
-    expect(api.submitDispute).toHaveBeenCalledWith("q-1", "The dosage seems wrong.", "Slide 12 says 0.5mg/kg.");
+    expect(api.submitDispute).toHaveBeenCalledWith("q-1", "The dosage seems wrong.", "Slide 12 says 0.5mg/kg.", undefined);
   });
 });

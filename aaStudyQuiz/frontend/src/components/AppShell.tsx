@@ -2,6 +2,8 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
+import { setQuizSession, useQuizSession } from "@/lib/session";
+import { api } from "@/lib/apiClient";
 import { supabase } from "@/lib/supabaseClient";
 import { colors, fonts, radii } from "@/lib/theme";
 import { useIsAdmin } from "@/lib/useIsAdmin";
@@ -25,6 +27,7 @@ interface AppShellProps {
 export function AppShell({ active, showMobileLogout = false, children }: AppShellProps) {
   const router = useRouter();
   const [isDesktop, setIsDesktop] = useState(false);
+  const quiz = useQuizSession();
   const navItems = useIsAdmin() ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS;
 
   useEffect(() => {
@@ -37,6 +40,9 @@ export function AppShell({ active, showMobileLogout = false, children }: AppShel
   }, []);
 
   async function handleLogout() {
+    const active = quiz?.sessionId;
+    setQuizSession(null);
+    if (active) await api.exitSession(active).catch(() => undefined);
     await supabase.auth.signOut();
     router.push("/auth/login");
   }

@@ -19,10 +19,10 @@ function accuracyPercent(attempt: QuizAttemptResponse): number {
  * given category combination.
  */
 export function computeDelta(attempts: QuizAttemptResponse[], attempt: QuizAttemptResponse): number | null {
-  if (attempt.mode === "comprehensive") return null;
+  if (!attempt.total_questions || attempt.mode === "comprehensive") return null;
 
   const previous = attempts
-    .filter((a) => a.id !== attempt.id && sameCategories(a.category_ids, attempt.category_ids))
+    .filter((a) => a.total_questions > 0 && a.id !== attempt.id && sameCategories(a.category_ids, attempt.category_ids))
     .filter((a) => new Date(a.completed_at).getTime() < new Date(attempt.completed_at).getTime())
     .sort((a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime())[0];
 

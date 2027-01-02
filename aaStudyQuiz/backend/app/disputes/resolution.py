@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.disputes.repository import get_dispute, mark_resolved
 from app.generation.retrieval import RetrievedChunk, retrieve_relevant_chunks
 from app.models.orm import Dispute, PipelineChange, Question, ResourceChunk
+from app.quiz_attempts.repository import invalidate_revision
 
 
 class DisputeAlreadyResolvedError(Exception):
@@ -119,6 +120,13 @@ async def apply_pipeline_correction(
     question = await db.get(
         Question, dispute.question_id, with_for_update=True, populate_existing=True
     )
+    version = dispute.question_version or question.version
+    await invalidate_revision(db,question.id,version,"Validated question dispute")
+    if version != question.version:
+        # A later edit is a separate revision. Do not withdraw or alter it.
+        await db.commit()
+        await db.refresh(pipeline_change)
+        return pipeline_change
     # Invalidate any earlier pass, even if the correction was to the pipeline alone.
     question.version += 1
     question.review_state = "pending"

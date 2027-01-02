@@ -1,29 +1,9 @@
-"""
-App-level Redis client provider for FastAPI dependency injection. One client
-is shared by all requests, so each request reuses a pooled connection instead
-of paying for a new TLS handshake. from_url doesn't connect until first use.
-"""
-
-import redis.asyncio as redis
+"""The active state and accepted answers must commit on the same PostgreSQL connection."""
 from fastapi import Depends
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
 from app.db import get_db
-
-
-def _normalized_redis_url() -> str:
-    url = settings.redis_url
-    if url.startswith("redis://") and "upstash.io" in url:
-        # Upstash's endpoint is TLS-only; see tests/conftest.py for the
-        # same fix applied to the test fixture.
-        url = url.replace("redis://", "rediss://", 1)
-    return url
-
-
-# health_check_interval: Upstash drops idle connections, so check before reusing an old one.
-_client = redis.from_url(_normalized_redis_url(), decode_responses=True, health_check_interval=30)
 
 
 class PostgresSessions:
@@ -56,5 +36,5 @@ class PostgresSessions:
 
 
 async def get_redis(db: AsyncSession = Depends(get_db)):
-    # Keep the existing dependency for local Redis deployments and test overrides.
-    return PostgresSessions(db) if settings.quiz_session_store == "postgres" else _client
+    # Keep the dependency name for older imports. No second cache can replay deleted data.
+    return PostgresSessions(db)

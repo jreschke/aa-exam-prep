@@ -34,9 +34,7 @@ def test_mastered_category_weighted_down():
     assert pytest.approx(sum(dist.values()), rel=1e-6) == 1.0
 
 
-def test_all_mastered_and_excluded_falls_back_evenly():
-    # Edge case: if every category has zero weight, don't divide by zero -
-    # fall back to even distribution so a quiz can still be generated.
+def test_all_mastered_and_excluded_stays_empty():
     categories = ["airway", "pharmacology"]
     mastery_by_category = {
         "airway": {"mastery_status": "mastered", "retention_preference": "excluded"},
@@ -44,4 +42,4 @@ def test_all_mastered_and_excluded_falls_back_evenly():
     }
 
     dist = compute_sample_distribution(categories, mastery_by_category)
-    assert pytest.approx(sum(dist.values()), rel=1e-6) == 1.0
+    assert not any(dist.values())

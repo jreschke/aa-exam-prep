@@ -8,6 +8,7 @@ from app.evaluation.fixer import _find_source_text
 from app.evaluation.judge import judge_question, reviewer_model
 from app.evaluation.prompt_templates import MCQ_JUDGE_TEMPLATE_ID
 from app.models.orm import Question, QuestionEvaluation
+from app.quiz_attempts.repository import invalidate_revision
 
 
 def digest(passage):
@@ -93,6 +94,9 @@ async def review_one(db, qid, version):
         )
     )
     await db.flush()
+    if (fields.get("has_incorrect_answer") or fields.get("is_administrative")
+            or fields["source_support"] == "contradicted"):
+        await invalidate_revision(db,qid,version,"Source review found an invalid question or answer")
     current.review_state = decision
     await db.commit()
     return decision

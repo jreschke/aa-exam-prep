@@ -1,13 +1,4 @@
-"""
-Short-term (session) memory store (Constitution IX / FR-012, FR-019).
-Session data lives in the configured session store, keyed by a session id issued client-side at
-app launch. There is NO time-based TTL by design - FR-019 says a session
-ends when the user exits the app, not after N minutes idle. The client
-simply stops sending that session id after exit and never reuses it, so
-the old session's data becomes unreachable in practice. A generous backstop
-TTL (7 days) is still set purely so Redis doesn't accumulate abandoned keys
-forever - it is NOT the mechanism that defines "session end" per FR-019.
-"""
+"""Temporary recovery state. Durable answers live in quiz_answer independently of expiry."""
 import json
 
 BACKSTOP_TTL_SECONDS = 7 * 24 * 60 * 60  # housekeeping only, not the FR-019 expiry mechanism
@@ -25,12 +16,14 @@ async def create_session(
     pass_order: list[str] | None = None,
     current_version: int | None = None,
     reserves: list[str] | None = None,
+    current: dict | None = None,
     question_categories: dict[str, str] | None = None,
 ) -> dict:
     state = {
         "session_id": session_id,
         "user_id": user_id,
         "mode": mode,
+        "current":current,
         "current_version": current_version,
         "reserves": reserves or [],
         "pass_order": pass_order or [],

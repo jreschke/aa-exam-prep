@@ -179,15 +179,15 @@ async def test_changed_question_is_never_scored(db_session, redis_client, judge,
             user,
             mode,
             pass_order=[str(q.id)],
-            current_version=1,
+            current_version=1,current={"id":str(q.id)},
             reserves=[str(reserve.id)],
         )
     q.stem = "Revised"
     await db.commit()
     await review.review_one(db, q.id, 2)
     attempts, mastery = AsyncMock(), AsyncMock()
-    monkeypatch.setattr("app.quiz.routes.record_attempt", attempts)
-    monkeypatch.setattr("app.quiz.routes.record_pass_result", mastery)
+    monkeypatch.setattr("app.quiz.service.save_answer", attempts)
+    monkeypatch.setattr("app.quiz.service.score_attempt", mastery)
     result = await submit_answer(
         sid, AnswerSubmit(question_id=q.id, answer_option_id="A"), db, redis_client, user
     )
