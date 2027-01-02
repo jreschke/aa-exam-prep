@@ -13,10 +13,17 @@ from app.evaluation.fixer import FixResult
 from scripts import run_fix
 
 
+@pytest.fixture(autouse=True)
+def mock_db_claims(monkeypatch):
+    monkeypatch.setattr(run_fix, "claim_repair", AsyncMock(return_value=True))
+    monkeypatch.setattr(run_fix, "current_revision", AsyncMock(return_value=True))
+
+
 def _question(status="warned", metadata=None):
     return SimpleNamespace(
         id=uuid.uuid4(),
         status=status,
+        review_state="held",
         stem="old stem",
         options=[],
         explanation="old",
@@ -61,14 +68,14 @@ async def test_failed_fix_of_a_wrong_answer_takes_the_question_out_of_the_quiz(m
     monkeypatch.setattr(run_fix, "fix_question", failure)
     question = _question()
     await run_fix.run_fixes(FakeDB([(question, _evaluation())]), None)
-    assert question.status == "excluded"
+    assert question.review_state == "held"
 
 
-async def test_failed_fix_of_a_style_problem_leaves_the_question_live(monkeypatch):
+async def test_failed_fix_of_a_style_problem_stays_held(monkeypatch):
     monkeypatch.setattr(run_fix, "fix_question", AsyncMock(return_value=None))
     question = _question()
     await run_fix.run_fixes(FakeDB([(question, _evaluation(has_incorrect_answer=False))]), None)
-    assert question.status == "warned"
+    assert question.review_state == "held"
 
 
 async def test_invalid_fix_of_a_wrong_answer_takes_the_question_out_of_the_quiz(monkeypatch):
@@ -76,16 +83,14 @@ async def test_invalid_fix_of_a_wrong_answer_takes_the_question_out_of_the_quiz(
     monkeypatch.setattr(run_fix, "fix_question", AsyncMock(return_value=bad_fix))
     question = _question()
     await run_fix.run_fixes(FakeDB([(question, _evaluation())]), None)
-    assert question.status == "excluded"
+    assert question.review_state == "held"
 
 
-async def test_successful_retry_brings_a_held_back_question_back(monkeypatch):
+async def test_successful_retry_needs_fresh_approval(monkeypatch):
     monkeypatch.setattr(run_fix, "fix_question", AsyncMock(return_value=GOOD_FIX))
-    metadata = {"model": "m", "model_version": "m", "prompt_template_id": "t", run_fix.HELD_BACK_KEY: True}
-    question = _question(status="excluded", metadata=metadata)
+    question = _question()
     await run_fix.run_fixes(FakeDB([(question, _evaluation())]), None)
-    assert question.status == "warned"
-    assert run_fix.HELD_BACK_KEY not in question.generation_metadata
+    assert question.review_state == "pending"
     assert question.stem == "new stem"
 
 

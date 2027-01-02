@@ -9,6 +9,7 @@ import {
   type FlaggedQuestion,
   type OpenDispute,
   type ReviewQuestion,
+  type ReviewCoverage,
 } from "@/lib/apiClient";
 import { colors, fonts, radii } from "@/lib/theme";
 
@@ -274,11 +275,50 @@ export function AdminReview() {
   );
 }
 
+const metrics = ["total", "available", "pending", "passed", "held", "corrected", "excluded"] as const;
+
+function Coverage() {
+  const [rows, setRows] = useState<ReviewCoverage[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    api.reviewCoverage().then(setRows).catch(() => setFailed(true));
+  }, []);
+  if (failed) return <p role="alert">Couldn’t load question review counts.</p>;
+  if (!rows) return <p role="status">Loading review counts…</p>;
+  const sum = (metric: typeof metrics[number]) => rows.reduce((n, row) => n + row[metric], 0);
+  return (
+    <details style={{ ...cardStyle, marginBlock: 20 }}>
+      <summary style={{ cursor: "pointer" }}>
+        Question review · {sum("available")} of {sum("total")} available · {sum("pending")} awaiting review
+      </summary>
+      <p>Pending includes existing questions still available with a warning. Passed means the automated
+        check found source support. Corrected and excluded counts can overlap review states.</p>
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ width: "100%", borderSpacing: 10, textAlign: "right" }}>
+          <thead><tr><th style={{ textAlign: "left" }}>Topic</th>
+            {metrics.map(m => <th key={m} style={{ textTransform: "capitalize" }}>{m}</th>)}
+          </tr></thead>
+          <tbody>{rows.map(row => (
+            <tr key={row.topic}>
+              <th scope="row" style={{ textAlign: "left" }}>{row.topic}</th>
+              {metrics.map(m => <td key={m}>{row[m]}</td>)}
+            </tr>
+          ))}</tbody>
+          <tfoot><tr><th scope="row" style={{ textAlign: "left" }}>All topics</th>
+            {metrics.map(m => <td key={m}>{sum(m)}</td>)}
+          </tr></tfoot>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 export default function AdminPage() {
   return (
     <RequireAuth>
       <AppShell active="admin">
         <PresentationAccess />
+        <Coverage />
         <AdminReview />
       </AppShell>
     </RequireAuth>

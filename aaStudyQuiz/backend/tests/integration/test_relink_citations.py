@@ -186,7 +186,7 @@ async def test_unverified_is_left_exactly_as_it_was(db_session, paths, tmp_path)
     assert question.citation["locator"] == "Slide 99: invented"
 
 
-async def test_held_back_question_returns_to_its_old_status_once_supported(db_session, paths, tmp_path):
+async def test_relinked_question_requires_fresh_review_before_release(db_session, paths, tmp_path):
     metadata = {"model": "m", relink.HOLD_KEY: {"previous_status": "confirmed", "reason": "manual"}}
     question = await _setup(db_session, status="excluded", metadata=metadata)
     await relink.plan(db_session, plan_path=paths["plan_path"])
@@ -195,7 +195,8 @@ async def test_held_back_question_returns_to_its_old_status_once_supported(db_se
     await _apply(db_session, paths, tmp_path, write=True)
 
     await db_session.refresh(question)
-    assert question.status == "confirmed"
+    assert question.status == "warned"
+    assert question.review_state == "pending"
     assert relink.HOLD_KEY not in question.generation_metadata
 
 

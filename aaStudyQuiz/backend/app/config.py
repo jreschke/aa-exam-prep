@@ -54,10 +54,8 @@ class Settings(BaseSettings):
     # Comma-separated Supabase user ids allowed to use admin routes (app.auth.require_admin).
     admin_user_ids: str = ""
 
-    # Claude Sonnet 5 via the official Anthropic SDK - LLM-judge question
-    # scoring only (app/evaluation/judge.py), kept independent of whichever
-    # model generates questions (NVIDIA/Ollama, via kimi_model above) so a
-    # generator can't rate its own output favorably.
+    # Explicitly choose an independent Anthropic reviewer before running paid batches.
+    review_model: str = ""
     anthropic_api_key: str = ""
 
     # All-of/none-of-the-above cap, per FR-011 (Constitution V)

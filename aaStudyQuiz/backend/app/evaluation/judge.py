@@ -1,76 +1,72 @@
-"""
-LLM-judge scoring via Claude Sonnet 5 (the official Anthropic SDK, not the
-OpenAI-SDK/NVIDIA-endpoint pattern generation/llm_client.py uses) -
-deliberately a different model/vendor from whatever generates questions,
-so the judge isn't rating its own output.
-"""
-import json
-from dataclasses import dataclass
+"""Strict, source-grounded review independent of the generator and fixer."""
+
+from typing import Literal
 
 from anthropic import Anthropic
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import settings
-from app.evaluation.prompt_templates import MCQ_JUDGE_TEMPLATE_ID, render_judge_prompt
+from app.evaluation.fixer import FIX_MODEL
+from app.evaluation.prompt_templates import render_judge_prompt
 
-JUDGE_MODEL = "claude-sonnet-5"
 
-
-@dataclass
-class JudgeResult:
+class JudgeResult(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
     is_administrative: bool
     has_incorrect_answer: bool
     too_easy: bool
     poorly_written: bool
-    quality_score: int
+    quality_score: int = Field(ge=1, le=5)
     reasoning: str
-    model: str
-    prompt_template_id: str
+    source_support: Literal["supported", "contradicted", "insufficient"]
+    evidence: str
+
+    def passes(self, passage: str) -> bool:
+        return (
+            self.source_support == "supported"
+            and bool(self.evidence.strip())
+            and self.evidence in passage
+            and bool(self.reasoning.strip())
+            and self.quality_score >= 3
+            and not any(
+                (
+                    self.is_administrative,
+                    self.has_incorrect_answer,
+                    self.too_easy,
+                    self.poorly_written,
+                )
+            )
+        )
 
 
-_RESPONSE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "is_administrative": {"type": "boolean"},
-        "has_incorrect_answer": {"type": "boolean"},
-        "too_easy": {"type": "boolean"},
-        "poorly_written": {"type": "boolean"},
-        "quality_score": {"type": "integer"},
-        "reasoning": {"type": "string"},
-    },
-    "required": ["is_administrative", "has_incorrect_answer", "too_easy", "poorly_written", "quality_score", "reasoning"],
-    "additionalProperties": False,
-}
+def reviewer_model(metadata: dict) -> str:
+    model = settings.review_model.strip()
+    writers = (
+        FIX_MODEL,
+        settings.kimi_model,
+        metadata.get("model"),
+        metadata.get("fixed_by_model"),
+    )
+    if not model or model.casefold() in {str(m).casefold() for m in writers}:
+        raise ValueError("Set REVIEW_MODEL to a distinct reviewer before applying the audit")
+    return model
 
 
-def judge_question(stem: str, options: list[dict], explanation: str, citation_locator: str) -> JudgeResult:
-    client = Anthropic(api_key=settings.anthropic_api_key)
-    prompt = render_judge_prompt(stem, options, explanation, citation_locator)
-
-    # output_config.format guarantees valid, schema-conforming JSON - a plain
-    # "respond with ONLY JSON" prompt instruction isn't enough on its own,
-    # confirmed empirically: Claude Sonnet 5 wrapped its first real response
-    # in a ```json fence despite that instruction.
+def judge_question(question, passage: str, model: str) -> JudgeResult:
+    prompt = render_judge_prompt(
+        question.stem, question.options, question.explanation, question.citation["locator"], passage
+    )
+    client = Anthropic(api_key=settings.anthropic_api_key, timeout=60, max_retries=2)
+    schema = JudgeResult.model_json_schema()
+    # Enforce numeric bounds locally since the structured outputs API only accepts a subset of JSON Schema.
+    schema["properties"]["quality_score"] = {"type": "integer"}
     response = client.messages.create(
-        model=JUDGE_MODEL,
-        # See fixer.py's comment on the same pattern - Sonnet 5 burns a
-        # chunk of max_tokens on unrequested extended thinking before
-        # writing the JSON, truncating it if the budget's too tight.
+        model=model,
         max_tokens=3072,
         messages=[{"role": "user", "content": prompt}],
-        output_config={"format": {"type": "json_schema", "schema": _RESPONSE_SCHEMA}},
+        output_config={"format": {"type": "json_schema", "schema": schema}},
     )
-    content = next((block.text for block in response.content if block.type == "text"), None)
-    if content is None:
-        raise ValueError(f"no text block in judge response (stop_reason={response.stop_reason})")
-    parsed = json.loads(content)
-
-    return JudgeResult(
-        is_administrative=parsed["is_administrative"],
-        has_incorrect_answer=parsed["has_incorrect_answer"],
-        too_easy=parsed["too_easy"],
-        poorly_written=parsed["poorly_written"],
-        quality_score=parsed["quality_score"],
-        reasoning=parsed["reasoning"],
-        model=JUDGE_MODEL,
-        prompt_template_id=MCQ_JUDGE_TEMPLATE_ID,
-    )
+    blocks = [block.text for block in response.content if block.type == "text"]
+    if response.stop_reason != "end_turn" or len(blocks) != 1:
+        raise ValueError("Incomplete review")
+    return JudgeResult.model_validate_json(blocks[0])

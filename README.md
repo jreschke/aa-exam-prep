@@ -29,10 +29,31 @@ yet.
   doesn't repeat
 - **Stats & recent activity** — per-category accuracy, mastery status, and
   a history of completed quiz sessions
-- **LLM-judged quality pipeline** — a model independent of the question
-  generator scores every item (administrative/wrong-answer/too-easy/poorly-
-  written) and an auto-fixer repairs flagged questions, grounded in the
-  same source material, before they're ever re-served
+- **Versioned source review** checks each new or revised question against its cited
+  passage. Existing questions remain available with warnings during the gradual audit.
+  Open disputes, held decisions and exclusions block quiz access.
+
+## Question review rollout
+
+Apply backend migration 014 in one transaction before deploying the API. It
+snapshots existing versions and preserves earlier exclusions. Use the admin
+review table to track current versions by topic. An automated pass preserves
+the AI warning and cannot establish that the source itself is accurate.
+
+From `aaStudyQuiz/backend`, preview with `python -m scripts.run_judge --limit 5`.
+Leave live processing off until answer history and invalid-score recalculation
+are deployed. Before processing, check permission to send the question and
+cited passage to Anthropic and configure `ANTHROPIC_API_KEY` and a distinct
+`REVIEW_MODEL`. Both apply commands incur model costs.
+
+1. Run `python -m scripts.run_judge --limit 5 --apply` for one batch. Each
+   decision commits separately. The batch stops after three holds or a model
+   failure. Check the counts before resuming. Stop launching batches to pause.
+2. Run `python -m scripts.run_fix --limit 5 --apply` to attempt eligible repairs.
+   Each held revision has two attempts. Administrative, independently excluded
+   and already repaired items stay out of automatic repair.
+3. Repeat the judge batch to check revised versions. A missing or ambiguous
+   source requires a source correction. A new version cannot reuse an old pass.
 
 ## Stack
 

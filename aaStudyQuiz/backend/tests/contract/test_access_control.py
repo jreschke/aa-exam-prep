@@ -40,6 +40,7 @@ ADMIN_ROUTES = [
     ("PATCH", f"/taxonomy/{SOME_ID}"),
     ("GET", f"/disputes/{SOME_ID}"),
     ("POST", f"/disputes/{SOME_ID}/resolve"),
+    ("GET", "/admin/review-coverage"),
     ("GET", "/admin/disputes"),
     ("GET", "/admin/flagged-questions"),
     ("POST", f"/admin/questions/{SOME_ID}/hide"),
@@ -135,7 +136,7 @@ class FakeRedis:
 def _question(question_id):
     options = [{"id": "a", "text": "A", "is_correct": True}, {"id": "b", "text": "B", "is_correct": False}]
     return SimpleNamespace(
-        id=question_id, stem="s", status="warned", explanation="e", citation={"locator": "p1"}, options=options
+        id=question_id, version=1, stem="s", status="warned", explanation="e", citation={"locator": "p1"}, options=options
     )
 
 
@@ -146,7 +147,7 @@ def quiz(client, monkeypatch):
     app.dependency_overrides[get_redis] = lambda: redis
     question_id, other_question_id = uuid.uuid4(), uuid.uuid4()
     asyncio.run(
-        create_session(redis, "session-1", user_id=STUDENT_ID, mode="comprehensive", pass_order=[str(question_id)])
+        create_session(redis, "session-1", user_id=STUDENT_ID, mode="comprehensive", current_version=1, pass_order=[str(question_id)])
     )
     monkeypatch.setattr(
         "app.quiz.routes.get_question", AsyncMock(side_effect=lambda db, qid: _question(qid))

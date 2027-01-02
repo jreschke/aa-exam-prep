@@ -31,7 +31,7 @@ const optionLabelStyle = {
 };
 
 function optionStyle(optionId: string, selectedOption: string | null, result: AnswerResult | null) {
-  if (!result) return optionLabelStyle;
+  if (!result || result.skipped) return optionLabelStyle;
 
   if (optionId === result.correct_option_id) {
     return { ...optionLabelStyle, background: "rgba(0,230,118,0.12)", border: `1px solid ${colors.green}` };
@@ -109,7 +109,8 @@ function QuizTaking() {
     if (!result) return;
     updateQuizSession({
       currentQuestion: result.next_question,
-      answeredCount: session!.answeredCount + 1,
+      answeredCount: session!.answeredCount + (result.skipped ? 0 : 1),
+      totalQuestions: result.total_questions ?? session!.totalQuestions,
       sessionComplete: result.session_complete,
     });
     setResult(null);
@@ -177,31 +178,39 @@ function QuizTaking() {
 
       {result && (
         <section style={{ borderTop: `1px solid ${colors.border}`, marginTop: 16, paddingTop: 16 }}>
-          <p style={{ color: result.is_correct ? colors.green : colors.red, fontWeight: 600 }}>
-            {result.is_correct ? "Correct!" : "Incorrect."}
-          </p>
-          {!result.is_correct && (
-            <p>
-              Correct answer:{" "}
-              {question.options.find((o) => o.id === result.correct_option_id)?.text ?? result.correct_option_id}
-            </p>
+          {result.total_questions !== undefined && result.total_questions < session.totalQuestions && (
+            <p role="status">Some questions became unavailable. This quiz now has {result.total_questions} questions.</p>
           )}
-          <p style={{ color: colors.textMuted }}>{result.explanation}</p>
-          <SourceReference citation={result.citation} warned={result.status === "warned"} />
-
-          <RatingForm questionId={question.id} />
-
-          {!showDispute ? (
-            <button onClick={() => setShowDispute(true)} style={secondaryButtonStyle}>
-              Dispute this item
-            </button>
+          {result.skipped ? (
+            <p role="status">This question changed or was withdrawn. Your answer won’t count toward your score.</p>
           ) : (
-            <DisputeForm questionId={question.id} />
-          )}
+            <>
+              <p style={{ color: result.is_correct ? colors.green : colors.red, fontWeight: 600 }}>
+                {result.is_correct ? "Correct!" : "Incorrect."}
+              </p>
+              {!result.is_correct && (
+                <p>
+                  Correct answer:{" "}
+                  {question.options.find((o) => o.id === result.correct_option_id)?.text ?? result.correct_option_id}
+                </p>
+              )}
+              <p style={{ color: colors.textMuted }}>{result.explanation}</p>
+              <SourceReference citation={result.citation} warned={result.status === "warned"} />
 
+              <RatingForm questionId={question.id} />
+
+              {!showDispute ? (
+                <button onClick={() => setShowDispute(true)} style={secondaryButtonStyle}>
+                  Dispute this item
+                </button>
+              ) : (
+                <DisputeForm questionId={question.id} />
+              )}
+            </>
+          )}
           <div>
             <button onClick={goToNext} style={primaryButtonStyle}>
-              {session.answeredCount + 1 >= session.totalQuestions ? "Finish" : "Next question"}
+              {result.session_complete ? "Finish" : "Next question"}
             </button>
           </div>
         </section>

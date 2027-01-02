@@ -1,22 +1,32 @@
-"""
-Quiz repository (supports T040/T042). "Servable" means status is 'warned' or
-'confirmed' (both ship to users per Constitution III; 'warned' just carries
-the disclaimer). 'excluded' questions are never served to a new session.
-"""
+"""One eligibility rule for sampling, display and grading."""
+
 import uuid
 from collections import defaultdict
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.orm import Question
+from app.models.orm import Dispute, Question
+
+
+def eligible():
+    open_dispute = (
+        select(Dispute.id)
+        .where(Dispute.question_id == Question.id, Dispute.status == "open")
+        .exists()
+    )
+    return (
+        Question.status.in_(["warned", "confirmed"])
+        & Question.review_state.in_(["legacy", "passed"])
+        & ~open_dispute
+    )
 
 
 async def get_question_ids_by_category(
     db: AsyncSession, category_ids: list[uuid.UUID] | None = None
 ) -> dict[str, list[str]]:
     """Servable question ids per category. Ids only, so starting a quiz never loads whole questions."""
-    stmt = select(Question.id, Question.taxonomy_category_id).where(Question.status.in_(["warned", "confirmed"]))
+    stmt = select(Question.id, Question.taxonomy_category_id).where(eligible())
     if category_ids is not None:
         stmt = stmt.where(Question.taxonomy_category_id.in_(category_ids))
 
@@ -27,4 +37,10 @@ async def get_question_ids_by_category(
 
 
 async def get_question(db: AsyncSession, question_id: uuid.UUID) -> Question | None:
-    return await db.get(Question, question_id)
+    stmt = (
+        select(Question)
+        .where(Question.id == question_id, eligible())
+        .execution_options(populate_existing=True)
+        .with_for_update(read=True)
+    )
+    return await db.scalar(stmt)

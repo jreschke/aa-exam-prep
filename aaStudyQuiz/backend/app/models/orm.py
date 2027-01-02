@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timezone
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Numeric, Text
+from sqlalchemy import JSON, Boolean, DateTime, FetchedValue, ForeignKey, Integer, Numeric, Text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -75,11 +75,14 @@ class Question(Base):
     taxonomy_category_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("taxonomy_category.id"), nullable=False
     )
-    status: Mapped[str] = mapped_column(Text, nullable=False, default="warned")
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="warned", server_onupdate=FetchedValue())
+    review_state: Mapped[str] = mapped_column(Text, server_default="pending", server_onupdate=FetchedValue())
     generation_metadata: Mapped[dict] = mapped_column(JSON, nullable=False)
     is_all_none_of_above: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_onupdate=FetchedValue())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    __mapper_args__ = {"eager_defaults": True, "version_id_col": version, "version_id_generator": False}
 
 
 class Dispute(Base):
@@ -106,6 +109,11 @@ class QuestionEvaluation(Base):
     question_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("question.id"), nullable=False)
     source: Mapped[str] = mapped_column(Text, nullable=False)
     user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    question_version: Mapped[int | None] = mapped_column(Integer)
+    decision: Mapped[str | None] = mapped_column(Text)
+    passage_hash: Mapped[str | None] = mapped_column(Text)
+    source_support: Mapped[str | None] = mapped_column(Text)
+    repair_attempts: Mapped[int] = mapped_column(Integer, default=0)
     model_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     prompt_template_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_administrative: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

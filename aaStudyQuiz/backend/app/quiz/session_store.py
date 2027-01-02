@@ -23,12 +23,16 @@ async def create_session(
     user_id: str,
     mode: str,
     pass_order: list[str] | None = None,
+    current_version: int | None = None,
+    reserves: list[str] | None = None,
     question_categories: dict[str, str] | None = None,
 ) -> dict:
     state = {
         "session_id": session_id,
         "user_id": user_id,
         "mode": mode,
+        "current_version": current_version,
+        "reserves": reserves or [],
         "pass_order": pass_order or [],
         "questions_served": [],
         "answers": [],

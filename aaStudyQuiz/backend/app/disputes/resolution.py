@@ -18,6 +18,7 @@ Resolution has two stages:
      satisfying the Constitution VIII audit requirement that a correction
      is never a silent edit.
 """
+
 import uuid
 
 from sqlalchemy import delete
@@ -115,17 +116,27 @@ async def apply_pipeline_correction(
         pipeline_change_id=pipeline_change.id,
     )
 
-    if exclude_question or remove_source_chunk:
-        question = await db.get(Question, dispute.question_id)
-        if exclude_question:
-            question.status = "excluded"
-        if remove_source_chunk:
-            await db.execute(
-                delete(ResourceChunk).where(
-                    ResourceChunk.source_resource_id == uuid.UUID(question.citation["source_resource_id"]),
-                    ResourceChunk.locator == question.citation["locator"],
-                )
+    question = await db.get(
+        Question, dispute.question_id, with_for_update=True, populate_existing=True
+    )
+    # Invalidate any earlier pass, even if the correction was to the pipeline alone.
+    question.version += 1
+    question.review_state = "pending"
+    if exclude_question:
+        question.status = "excluded"
+        question.generation_metadata = {
+            k: v
+            for k, v in question.generation_metadata.items()
+            if k not in ("admin_hold", "held_back_pending_fix")
+        }
+    if remove_source_chunk:
+        await db.execute(
+            delete(ResourceChunk).where(
+                ResourceChunk.source_resource_id
+                == uuid.UUID(question.citation["source_resource_id"]),
+                ResourceChunk.locator == question.citation["locator"],
             )
+        )
 
     await db.commit()
     await db.refresh(pipeline_change)

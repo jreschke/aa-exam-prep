@@ -1,6 +1,6 @@
 """
 Persists a validated QuestionCandidate as a Question row with status
-'warned' (Constitution III - every AI-generated item ships warned by
+'warned' (Constitution III - every AI-generated item awaits review with a warning by
 default, never pre-confirmed).
 """
 import uuid
@@ -20,6 +20,7 @@ async def persist_candidate(db: AsyncSession, candidate: QuestionCandidate) -> Q
         citation=candidate.citation.model_dump(),
         taxonomy_category_id=candidate.taxonomy_category_id,
         status="warned",
+        review_state="pending",
         generation_metadata=candidate.generation_metadata.model_dump(),
         is_all_none_of_above=candidate.is_all_none_of_above,
     )

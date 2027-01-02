@@ -49,9 +49,10 @@ async def _servable(db, question) -> bool:
     return str(question.id) in pool.get(str(question.taxonomy_category_id), [])
 
 
-async def test_hide_then_restore_puts_back_the_exact_previous_status(db_session):
+async def test_hide_then_restore_puts_back_the_exact_previous_status(db_session, approve_revision):
     question = await _question(db_session, status="confirmed")
 
+    await approve_revision(question)
     await hide_question(db_session, question.id, reason="admin flagged")
     await db_session.refresh(question)
     assert question.status == "excluded"

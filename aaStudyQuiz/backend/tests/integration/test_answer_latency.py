@@ -29,7 +29,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.asyncio
-async def test_citation_is_returned_from_the_same_fetch_as_the_answer(db_session):
+async def test_citation_is_returned_from_the_same_fetch_as_the_answer(db_session, approve_revision):
     category = TaxonomyCategory(name=f"Latency Test {uuid.uuid4()}", version=1)
     db_session.add(category)
     await db_session.flush()
@@ -47,6 +47,7 @@ async def test_citation_is_returned_from_the_same_fetch_as_the_answer(db_session
     await db_session.commit()
     await db_session.refresh(question)
 
+    await approve_revision(question)
     start = time.monotonic()
     fetched = await get_question(db_session, question.id)  # the only fetch involved
     result = evaluate_answer(fetched, "a")

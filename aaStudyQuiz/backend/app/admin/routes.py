@@ -3,6 +3,7 @@ Admin review routes, for the frontend's /admin page. Resolving a dispute still
 goes through POST /disputes/{id}/resolve; this only adds what the page needs to
 list and to hide or restore questions.
 """
+
 import uuid
 from datetime import datetime
 
@@ -75,7 +76,9 @@ async def open_disputes(db: AsyncSession = Depends(get_db), _admin: str = Depend
 
 
 @router.get("/flagged-questions", response_model=list[FlaggedQuestionOut])
-async def flagged_questions(db: AsyncSession = Depends(get_db), admin_id: str = Depends(require_admin)):
+async def flagged_questions(
+    db: AsyncSession = Depends(get_db), admin_id: str = Depends(require_admin)
+):
     return [
         FlaggedQuestionOut(
             flagged_at=evaluation.created_at,
@@ -88,7 +91,9 @@ async def flagged_questions(db: AsyncSession = Depends(get_db), admin_id: str = 
 
 
 @router.post("/questions/{question_id}/hide", response_model=ReviewQuestionOut)
-async def hide(question_id: uuid.UUID, db: AsyncSession = Depends(get_db), _admin: str = Depends(require_admin)):
+async def hide(
+    question_id: uuid.UUID, db: AsyncSession = Depends(get_db), _admin: str = Depends(require_admin)
+):
     try:
         return _review_question(await hide_question(db, question_id, reason="hidden by admin"))
     except ValueError as exc:
@@ -96,8 +101,38 @@ async def hide(question_id: uuid.UUID, db: AsyncSession = Depends(get_db), _admi
 
 
 @router.post("/questions/{question_id}/restore", response_model=ReviewQuestionOut)
-async def restore(question_id: uuid.UUID, db: AsyncSession = Depends(get_db), _admin: str = Depends(require_admin)):
+async def restore(
+    question_id: uuid.UUID, db: AsyncSession = Depends(get_db), _admin: str = Depends(require_admin)
+):
     try:
         return _review_question(await restore_question(db, question_id))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/review-coverage")
+async def review_coverage(db: AsyncSession = Depends(get_db), _admin: str = Depends(require_admin)):
+    from sqlalchemy import func, select
+
+    from app.models.orm import Question, TaxonomyCategory
+    from app.quiz.repository import eligible
+
+    state = Question.review_state
+    stmt = (
+        select(
+            TaxonomyCategory.name.label("topic"),
+            func.count().label("total"),
+            func.count().filter(eligible()).label("available"),
+            func.count().filter(state.in_(["legacy", "pending"])).label("pending"),
+            func.count().filter(state == "passed").label("passed"),
+            func.count().filter(state == "held").label("held"),
+            func.count().filter(Question.status == "excluded").label("excluded"),
+            func.count()
+            .filter(Question.generation_metadata["fixed_by_model"].as_string().is_not(None))
+            .label("corrected"),
+        )
+        .join(Question, Question.taxonomy_category_id == TaxonomyCategory.id)
+        .group_by(TaxonomyCategory.id)
+        .order_by(TaxonomyCategory.name)
+    )
+    return [dict(row) for row in (await db.execute(stmt)).mappings()]
